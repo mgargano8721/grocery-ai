@@ -200,6 +200,13 @@ button.emo:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
 .frow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
 .frow .emo{margin:0}
 .fact{font-size:13px;background:var(--sunk);border-radius:8px;padding:7px 10px;margin-top:6px}
+.funfact .row .btn{min-width:34px;text-align:center}
+.ffbody{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start;margin-top:10px;min-height:68px;font-size:15px}
+.ffbody .emo{margin:0;font-size:30px}
+.ffbody p{margin-top:2px}
+.ffbody.fade{animation:ffin .4s ease-out}
+@keyframes ffin{from{opacity:0;transform:translateY(4px)}}
+@media (prefers-reduced-motion:reduce){.ffbody.fade{animation:none}}
 @media (prefers-reduced-motion:reduce){.progress div.on::before,.emo,.emo .e,.item .bar.pulse{animation:none!important}}
 </style>
 
@@ -384,7 +391,7 @@ const FACTS = {
   coconut:["A coconut isn't a true nut; it's a fruit called a drupe.","Coconut water is the clear liquid inside young green coconuts."],
   nuts:["Peanuts aren't nuts; they're legumes, like beans and peas.","Almonds are the seeds of a fruit closely related to peaches.","Cashews grow hanging from the bottom of a fruit called a cashew apple."],
   broccoli:["Broccoli, cabbage, kale and cauliflower are all the same plant species.","The broccoli we eat is a bunch of tiny flower buds that haven't opened yet."],
-  greens:["Lettuce is in the same plant family as sunflowers.","Spinach is a close relative of beets and chard.","Kale is the same species as broccoli and cabbage."],
+  greens:["Lettuce is in the same plant family as sunflowers.","Spinach, a common salad green, is a close relative of beets and chard.","Leafy greens stay crisp longer with a dry paper towel in the bag to soak up extra moisture."],
   carrot:["The first cultivated carrots were purple or yellow, not orange.","Most bagged baby carrots are regular carrots cut and peeled into little pieces."],
   corn:["An ear of corn almost always has an even number of rows.","Each strand of corn silk connects to a single kernel."],
   sweetpotato:["Sweet potatoes are only distant relatives of regular potatoes.","Sweet potatoes belong to the morning glory family."],
@@ -467,6 +474,31 @@ function emo(look, {anim = "", id = null, pop = null, button = null} = {}){
   const attrs = {class: "emo" + (pop != null ? " pop" : ""), "data-emo": id, style: pop != null ? `animation-delay:${pop * 90}ms` : null};
   return button ? h("button", {...attrs, type: "button", ...button}, inner) : h("span", {...attrs, "aria-hidden": "true"}, inner);
 }
+/* rotating fun fact: cycles across different foods in the fridge before repeating one; foods from today's scan go first */
+let factIdx = 0, factPaused = false;
+function funPool(){
+  const fresh = S.haul?.date === today() ? S.haul.ids : [];
+  const list = active().sort((a, b) => (fresh.includes(b.id) ? 1 : 0) - (fresh.includes(a.id) ? 1 : 0) || daysLeft(a) - daysLeft(b));
+  const seen = new Set(), foods = list.filter(i => { const k = lookOf(i).key || i.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  const pairs = [], texts = new Set(), rounds = Math.max(0, ...foods.map(i => factsFor(i).length));
+  for (let r = 0; r < rounds; r++) foods.forEach(i => { const f = factsFor(i); if (r >= f.length) return;
+    const t = f[(hashOf(i.id) + r) % f.length]; if (!texts.has(t)){ texts.add(t); pairs.push([i, t]); } });
+  return pairs;
+}
+function paintFact(manual = false, animate = false){
+  const card = document.getElementById("funfact"); if (!card) return;
+  const pool = funPool(); if (!pool.length) return;
+  factIdx = ((factIdx % pool.length) + pool.length) % pool.length;
+  const [i, t] = pool[factIdx], body = card.querySelector(".ffbody");
+  body.setAttribute("aria-live", manual ? "polite" : "off"); // announce only when the viewer asked for the next fact
+  body.replaceChildren(emo(lookOf(i)), h("div", {}, h("b", {}, i.name), h("p", {}, t)));
+  card.querySelector(".ffcount").textContent = `${factIdx + 1} of ${pool.length}`;
+  if (animate && !reduceMotion()){ body.classList.remove("fade"); void body.offsetWidth; body.classList.add("fade"); }
+}
+setInterval(() => { // next fact every 9 s; paused on hover/focus, in a hidden tab, or with reduced motion
+  if (factPaused || document.hidden || reduceMotion() || !document.getElementById("funfact")) return;
+  factIdx++; paintFact(false, true);
+}, 9000);
 let popIds = null;          // ids added by the last scan, popped in one after another on the next render
 let openFact = null;        // item id whose fun fact is showing in the Fridge list
 const factTurn = new Map(); // which fact to show next per item
@@ -602,16 +634,16 @@ function renderFridge(){
       ])
     ));
   }
-  // fun facts from the last scan
-  // fun facts card shows on the day of the scan only
-  const haul = S.haul?.date === today() ? S.haul.ids.map(id => S.items.find(x => x.id === id)).filter(Boolean) : [];
-  if (haul.length){
-    out.push(h("section", {class:"card"},
-      h("div", {class:"row"}, h("h2", {}, "Fun facts from your haul"), h("span", {class:"spacer"}),
-        h("button", {class:"btn small ghost", "aria-label":"Close fun facts", onclick: () => { S.haul = null; save(); render(); }}, "✕")),
-      ...haul.map(i => h("div", {class:"frow"}, emo(lookOf(i), {anim: i.status === "active" ? MOTION[stage(daysLeft(i))] : ""}),
-        h("div", {}, h("b", {}, i.name), h("div", {class:"sub", style:"color:var(--ink)"}, factFor(i)))))
-    ));
+  // rotating fun fact about the foods in the fridge (filled in by paintFact after render)
+  if (list.length){
+    out.push(h("section", {class:"card funfact", id:"funfact", role:"region", "aria-label":"Fun fact",
+        onmouseenter: () => { factPaused = true; }, onmouseleave: () => { factPaused = false; },
+        onfocusin: () => { factPaused = true; }, onfocusout: () => { factPaused = false; }},
+      h("div", {class:"row"}, h("h3", {style:"margin:0"}, "Fun fact"), h("span", {class:"spacer"}),
+        h("span", {class:"ffcount sub"}),
+        h("button", {type:"button", class:"btn small", "aria-label":"Previous fact", onclick: () => { factIdx--; paintFact(true, true); }}, "‹"),
+        h("button", {type:"button", class:"btn small", "aria-label":"Next fact", onclick: () => { factIdx++; paintFact(true, true); }}, "›")),
+      h("div", {class:"ffbody"})));
   }
   if (!list.length){
     out.push(h("section", {class:"card empty"},
@@ -801,6 +833,7 @@ function confirmScan(){
   S.receipts.push({store: scan.store, date: purchase, count: rows.length, sample: scan.sampleId});
   // new emojis pop in on the Fridge tab; fun facts for up to 3 different foods, food-specific facts first
   popIds = new Set(added.map(i => i.id));
+  factIdx = 0; // the fun fact card starts with the new foods
   const seen = new Set();
   S.haul = {date: today(), ids: [...added].sort((a, b) => (FACTS[lookOf(b).key] ? 1 : 0) - (FACTS[lookOf(a).key] ? 1 : 0))
     .filter(i => { const k = lookOf(i).key || lookOf(i).e; if (seen.has(k)) return false; seen.add(k); return true; })
@@ -1085,6 +1118,7 @@ function render(){
   // the nudge banner shows on the other tabs; the Fridge tab already has the check-in
   m.replaceChildren(...[S.tab !== "fridge" ? renderNudge() : null, ...(views[S.tab] || renderFridge)()].filter(Boolean));
   popIds = null; // the pop-in plays once, right after a scan
+  paintFact();
 }
 render();
 (async () => { try { sample = await window.claude?.use?.("sample") ?? null; } catch(e){ sample = null; } render(); })();
