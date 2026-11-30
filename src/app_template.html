@@ -81,6 +81,16 @@ p{margin:0}
 .tile.ate[aria-pressed="true"]::after{color:var(--green)}
 .tile.toss[aria-pressed="true"]{background:var(--red-soft);border-color:var(--red)}
 .tile.toss[aria-pressed="true"]::after{color:var(--red)}
+.tile small{display:block;font-weight:500;font-size:12px;color:var(--muted)}
+.tilewrap{display:grid;gap:4px;background:var(--green-soft);border:1px solid var(--green);border-radius:12px;padding-bottom:8px}
+.tilewrap .tile.ate[aria-pressed="true"]{background:transparent;border-color:transparent}
+.tilestep{display:flex;flex-wrap:wrap;gap:4px;padding:0 8px}
+.tilestep .chip{padding:5px 8px;font-size:12px;background:var(--surface);white-space:nowrap}
+.tilestep .chip[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:var(--surface)}
+/* "Did you eat it all?" in the Fridge list */
+.item .ask{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--sunk);border-radius:10px;padding:8px 10px;font-size:14px}
+.item .ask .q{flex-basis:100%;font-weight:600}
+.meta .some{font-weight:600;color:var(--ink)}
 /* scan */
 .samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .sample{cursor:pointer;border:2px solid var(--line);border-radius:12px;background:var(--sunk);padding:6px;text-align:left;display:grid;gap:6px}
@@ -452,6 +462,9 @@ const factTurn = new Map(); // which fact to show next per item
 
 /* ---------- item helpers ---------- */
 const active = () => S.items.filter(i => i.status === "active");
+// "Did you eat it all?": answering "some is left" sets partial; tossing a partly eaten food counts about half its price as waste
+const wasteOf = i => i.status === "tossed" ? (i.partial ? Math.round(Math.round(i.price * 100) / 2) / 100 : i.price) : 0;
+function eatSome(i){ i.partial = true; (S.answered[today()] ||= []).push(i.id); } // rest stays in the fridge; don't ask again today
 const daysLeft = i => diff(i.expires, today());
 const tone = d => d <= 2 ? "red" : d <= 5 ? "amber" : "green";
 const daysText = d => d < 0 ? `Past date by ${-d} day${d === -1 ? "" : "s"}` : d === 0 ? "Use today" : `${d} day${d === 1 ? "" : "s"} left`;
@@ -465,7 +478,7 @@ function closeItem(id, status){
   setTimeout(() => {
     closing.delete(id);
     it.status = status; it.closedOn = today(); if (openFact === id) openFact = null; save(); render();
-    toast(status === "tossed" ? `Tossed ${it.name}: ${$m(it.price)} added to waste` : `Nice, ${it.name} marked as eaten`);
+    toast(status === "tossed" ? `Tossed ${it.partial ? "the rest of the " + it.name.toLowerCase() : it.name}: ${$m(wasteOf(it))} added to waste` : `Nice, ${it.name} marked as eaten`);
   }, els.length && !reduceMotion() ? 460 : 0);
 }
 const urgentItems = () => active().filter(i => stage(daysLeft(i)) === "urgent").sort((a, b) => daysLeft(a) - daysLeft(b));
@@ -494,18 +507,25 @@ function renderHeader(){
 }
 
 /* ---------- FRIDGE ---------- */
-let ci = null; // check-in in progress: {date, step, eaten:Set, tossed:Set}
+let ci = null;  // check-in in progress: {date, step, eaten:Set, some:Set (ate some, rest left), tossed:Set}
+let ask = null; // Fridge list item showing "Did you eat it all?"
+const ateAll = i => ci.eaten.has(i.id) && !ci.some.has(i.id);
 function finishCheckIn(due){
   if (ci.busy) return; ci.busy = true;
-  const eaten = due.filter(i => ci.eaten.has(i.id)), tossed = due.filter(i => ci.tossed.has(i.id) && !ci.eaten.has(i.id));
-  const rest = due.filter(i => !eaten.includes(i) && !tossed.includes(i)); // not picked = still have it, ask again tomorrow
+  const eaten = due.filter(ateAll);
+  const some = due.filter(i => ci.eaten.has(i.id) && ci.some.has(i.id));
+  const tossed = due.filter(i => ci.tossed.has(i.id) && !ateAll(i));                 // tosses whatever is left
+  const rest = due.filter(i => !eaten.includes(i) && !tossed.includes(i));          // still have it: ask again tomorrow
   eaten.forEach(i => document.querySelectorAll(`[data-emo="${i.id}"]`).forEach(el => { el.classList.remove("pop"); el.classList.add("hop"); }));
   tossed.forEach(i => document.querySelectorAll(`[data-emo="${i.id}"]`).forEach(el => { el.classList.remove("pop"); el.classList.add("drop"); }));
   setTimeout(() => {
+    some.forEach(i => { i.partial = true; });
     for (const [arr, status] of [[eaten, "eaten"], [tossed, "tossed"]]) arr.forEach(i => { i.status = status; i.closedOn = today(); });
     (S.answered[today()] ||= []).push(...rest.map(i => i.id));
     ci = null; save(); render();
-    const parts = [eaten.length ? `${eaten.length} eaten` : "", tossed.length ? `${tossed.length} tossed (${$m(tossed.reduce((s, i) => s + i.price, 0))} wasted)` : ""].filter(Boolean);
+    const kept = some.filter(i => !tossed.includes(i)).length;
+    const parts = [eaten.length ? `${eaten.length} eaten` : "", kept ? `${kept} partly eaten` : "",
+      tossed.length ? `${tossed.length} tossed (${$m(tossed.reduce((s, i) => s + wasteOf(i), 0))} wasted)` : ""].filter(Boolean);
     toast(parts.length ? `Check-in done: ${parts.join(" · ")}` : "Got it. We'll ask again tomorrow.");
   }, (eaten.length || tossed.length) && !reduceMotion() ? 460 : 0);
 }
@@ -537,18 +557,28 @@ function renderFridge(){
   const done = S.answered[today()] || [];
   const due = list.filter(i => daysLeft(i) <= 2 && !done.includes(i.id));
   if (due.length){
-    if (!ci || ci.date !== today()) ci = {date: today(), step: 1, eaten: new Set(), tossed: new Set()};
+    if (!ci || ci.date !== today()) ci = {date: today(), step: 1, eaten: new Set(), some: new Set(), tossed: new Set()};
     const step2 = ci.step === 2;
-    const pool = step2 ? due.filter(i => !ci.eaten.has(i.id)) : due;
+    const pool = step2 ? due.filter(i => !ateAll(i)) : due;
     const picked = step2 ? ci.tossed : ci.eaten;
+    const tile = i => {
+      const sel = picked.has(i.id), leftover = i.partial || ci.some.has(i.id);
+      const btn = h("button", {class:"tile " + (step2 ? "toss" : "ate"), type:"button", "data-ci": i.id, "aria-pressed": String(sel),
+        onclick: () => { if (sel){ picked.delete(i.id); if (!step2) ci.some.delete(i.id); } else picked.add(i.id);
+          render(); document.querySelector(`[data-ci="${i.id}"]`)?.focus(); }},
+        emo(lookOf(i)), h("span", {}, i.name, (step2 ? leftover : i.partial) ? h("small", {}, step2 ? "the rest of it" : "some eaten already") : null));
+      if (step2 || !sel) return btn;
+      // picked on "What did you eat?": all of it, or some is left?
+      const all = !ci.some.has(i.id);
+      const opt = (label, on, fn) => h("button", {type:"button", class:"chip", "aria-pressed": String(on), onclick: () => { fn(); render(); }}, label);
+      return h("div", {class:"tilewrap"}, btn, h("div", {class:"tilestep", role:"group", "aria-label": `Did you eat all the ${i.name.toLowerCase()}?`},
+        opt("All of it", all, () => ci.some.delete(i.id)), opt("Some left", !all, () => ci.some.add(i.id))));
+    };
     out.push(h("section", {class:"card checkin", id:"checkin"},
       h("h3", {}, `Daily check-in · ${step2 ? 2 : 1} of 2`),
       h("h2", {}, step2 ? "What did you toss?" : "What did you eat?"),
       pool.length
-        ? h("div", {class:"tiles"}, ...pool.map(i => h("button", {class:"tile " + (step2 ? "toss" : "ate"), type:"button", "data-ci": i.id,
-            "aria-pressed": String(picked.has(i.id)),
-            onclick: () => { picked.has(i.id) ? picked.delete(i.id) : picked.add(i.id); render(); document.querySelector(`[data-ci="${i.id}"]`)?.focus(); }},
-            emo(lookOf(i)), h("span", {}, i.name))))
+        ? h("div", {class:"tiles"}, ...pool.map(tile))
         : h("p", {class:"sub", style:"margin:10px 0 12px"}, "You ate all of it. Nice!"),
       h("div", {class:"row"}, step2 ? [
         h("button", {class:"btn ghost", onclick: () => { ci.step = 1; render(); }}, "Back"),
@@ -588,12 +618,19 @@ function renderFridge(){
         h("div", {},
           h("div", {class:"nm"}, emo(lookOf(i), {anim: MOTION[st], id: i.id, pop: popIds?.has(i.id) ? popN++ : null,
             button: {"aria-label": `Fun fact about ${i.name}`, "aria-expanded": String(open), title: "Tap for a fun fact", onclick: () => toggleFact(i.id)}}), i.name),
-          h("div", {class:"meta"}, h("span", {class:"days " + t}, daysText(d)), ` · ${i.storage} · ${$m(i.price)} · `,
+          h("div", {class:"meta"}, h("span", {class:"days " + t}, daysText(d)),
+            i.partial ? h("b", {class:"some"}, " · some eaten") : null, ` · ${i.storage} · ${$m(i.price)} · `,
             i.source === "usda" ? `USDA: ${rangeText(i.range)}` : i.source === "label" ? "date from package" : "date you set"),
           open ? h("p", {class:"fact"}, h("b", {}, "Fun fact: "), factFor(i, factTurn.get(i.id) || 0)) : null),
         h("div", {class:"acts"},
-          h("button", {class:"btn small", "aria-label": `Mark ${i.name} eaten`, onclick: () => closeItem(i.id, "eaten")}, "Eaten"),
-          h("button", {class:"btn small", "aria-label": `Mark ${i.name} tossed`, onclick: () => closeItem(i.id, "tossed")}, "Tossed")));
+          h("button", {class:"btn small", "aria-label": `Mark ${i.name} eaten`, "aria-expanded": String(ask === i.id),
+            onclick: () => { ask = ask === i.id ? null : i.id; render(); document.querySelector(`[data-ask="${i.id}"]`)?.focus(); }}, "Eaten"),
+          h("button", {class:"btn small", "aria-label": `Mark ${i.partial ? "the rest of " : ""}${i.name} tossed`, onclick: () => closeItem(i.id, "tossed")}, "Tossed")),
+        ask === i.id ? h("div", {class:"ask"},
+          h("span", {class:"q"}, "Did you eat it all?"),
+          h("button", {class:"btn small primary", "data-ask": i.id, onclick: () => { ask = null; render(); closeItem(i.id, "eaten"); }}, "Yes, all of it"),
+          h("button", {class:"btn small", onclick: () => { ask = null; eatSome(i); save(); render(); toast(`Got it. The rest of the ${i.name.toLowerCase()} stays in your fridge`); }}, "No, some is left"),
+          h("button", {class:"btn small ghost", onclick: () => { ask = null; render(); }}, "Cancel")) : null);
     })),
     h("div", {class:"row", style:"margin-top:10px"},
       h("button", {class:"btn primary", onclick: () => { S.tab = "recipes"; render(); }}, "Cook with what expires first"),
@@ -933,9 +970,12 @@ function renderRecipes(){
 function renderWaste(){
   const closed = S.items.filter(i => i.status !== "active" && i.closedOn && diff(today(), i.closedOn) < 30);
   const tossed = closed.filter(i => i.status === "tossed"), eaten = closed.filter(i => i.status === "eaten");
-  const sum = a => a.reduce((s, i) => s + i.price, 0);
+  // a partly eaten food that was tossed counts about half as waste and half as eaten
+  const wasted = a => a.reduce((s, i) => s + wasteOf(i), 0), eatenVal = a => a.reduce((s, i) => s + i.price - wasteOf(i), 0);
+  const tossedVal = wasted(tossed), ateVal = eatenVal(closed);
+  const partly = tossed.filter(i => i.partial).length;
   const byCat = {};
-  tossed.forEach(i => { const c = i.fkId != null ? FK[i.fkId][1].split(" / ").pop() : "Other"; byCat[c] = (byCat[c] || 0) + i.price; });
+  tossed.forEach(i => { const c = i.fkId != null ? FK[i.fkId][1].split(" / ").pop() : "Other"; byCat[c] = (byCat[c] || 0) + wasteOf(i); });
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]); const max = cats[0]?.[1] || 1;
   const counts = {}; tossed.forEach(i => counts[i.name] = (counts[i.name] || 0) + 1);
   const top = cats[0]?.[0];
@@ -945,16 +985,17 @@ function renderWaste(){
   return [
     h("section", {class:"card stack"},
       h("h3", {}, "Money wasted · last 30 days"),
-      h("div", {class:"big", style: tossed.length ? "color:var(--red)" : ""}, $m(sum(tossed))),
-      h("p", {class:"sub"}, tossed.length ? `You threw away ${tossed.length} item${tossed.length === 1 ? "" : "s"} in the last 30 days, valued at what you paid on your receipts.` : "No food tossed in the last 30 days."),
+      h("div", {class:"big", style: tossed.length ? "color:var(--red)" : ""}, $m(tossedVal)),
+      h("p", {class:"sub"}, tossed.length ? `You threw away ${tossed.length} item${tossed.length === 1 ? "" : "s"} in the last 30 days, valued at what you paid on your receipts.` +
+        (partly ? ` ${partly === 1 ? "One was" : partly + " were"} partly eaten first, so ${partly === 1 ? "it counts" : "they count"} as about half.` : "") : "No food tossed in the last 30 days."),
       h("div", {class:"kpis"},
-        h("div", {class:"kpi"}, h("div", {class:"v"}, $m(sum(eaten))), h("div", {class:"l"}, `eaten (${eaten.length} items)`)),
-        h("div", {class:"kpi"}, h("div", {class:"v"}, eaten.length + tossed.length ? Math.round(100 * eaten.length / (eaten.length + tossed.length)) + "%" : "–"), h("div", {class:"l"}, "of finished items were eaten"))),
+        h("div", {class:"kpi"}, h("div", {class:"v"}, $m(ateVal)), h("div", {class:"l"}, `eaten (${eaten.length} items${partly ? ` + ${partly} partly` : ""})`)),
+        h("div", {class:"kpi"}, h("div", {class:"v"}, ateVal + tossedVal ? Math.round(100 * ateVal / (ateVal + tossedVal)) + "%" : "–"), h("div", {class:"l"}, "of your finished food was eaten, by value"))),
       h("div", {class:"notice info"}, tip)),
     cats.length ? h("section", {class:"card"}, h("h3", {}, "Where the money went"),
       h("div", {class:"bars"}, ...cats.map(([c, v]) => h("div", {class:"b"}, h("span", {}, c), h("div", {class:"t"}, h("i", {style:`width:${Math.max(6, 100 * v / max)}%`})), h("span", {class:"mono"}, $m(v)))))) : null,
     tossed.length ? h("section", {class:"card"}, h("h3", {}, "Tossed items"),
-      h("div", {}, ...tossed.map(i => h("div", {class:"item"}, h("div", {class:"bar red"}), h("div", {}, h("div", {class:"nm"}, emo(lookOf(i)), i.name), h("div", {class:"meta"}, `${i.store} · tossed ${nice(i.closedOn)}`)), h("div", {class:"mono"}, $m(i.price)))))) : null
+      h("div", {}, ...tossed.map(i => h("div", {class:"item"}, h("div", {class:"bar red"}), h("div", {}, h("div", {class:"nm"}, emo(lookOf(i)), i.name), h("div", {class:"meta"}, `${i.store} · tossed ${nice(i.closedOn)}` + (i.partial ? " · some eaten first" : ""))), h("div", {class:"mono"}, $m(wasteOf(i))))))) : null
   ];
 }
 
@@ -981,7 +1022,7 @@ function renderSettings(){
       h("h3", {}, "Privacy"),
       h("p", {class:"sub"}, "Receipt photos go to Claude only to be read and are never stored. Claude is told to ignore card numbers, member IDs and names. Your item list, diet settings and check-ins stay in this browser. Recipe requests send only item names and diet tags."),
       confirmDelete
-        ? h("div", {class:"row"}, h("span", {}, "Delete everything on this device?"), h("button", {class:"btn small", style:"border-color:var(--red);color:var(--red)", onclick: () => { S = blank(); S.tab = "settings"; confirmDelete = false; scan = null; recipes = null; openFact = null; factTurn.clear(); ci = null; save(); render(); toast("All data deleted"); }}, "Yes, delete"), h("button", {class:"btn small ghost", onclick: () => { confirmDelete = false; render(); }}, "Cancel"))
+        ? h("div", {class:"row"}, h("span", {}, "Delete everything on this device?"), h("button", {class:"btn small", style:"border-color:var(--red);color:var(--red)", onclick: () => { S = blank(); S.tab = "settings"; confirmDelete = false; scan = null; recipes = null; openFact = null; factTurn.clear(); ci = null; ask = null; save(); render(); toast("All data deleted"); }}, "Yes, delete"), h("button", {class:"btn small ghost", onclick: () => { confirmDelete = false; render(); }}, "Cancel"))
         : h("button", {class:"btn small", onclick: () => { confirmDelete = true; render(); }}, "Delete all my data")),
     h("section", {class:"card stack"},
       h("h3", {}, "How it works"),
