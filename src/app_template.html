@@ -71,10 +71,16 @@ p{margin:0}
 .days.red{color:var(--red)} .days.amber{color:var(--amber)} .days.green{color:var(--green)}
 /* check-in */
 .checkin{border:1px solid var(--brand);background:var(--brand-soft)}
-.q{display:grid;gap:8px;padding:12px 0;border-top:1px solid color-mix(in srgb,var(--brand) 25%,transparent)}
-.q:first-of-type{border-top:0}
-.q .txt{font-weight:600}
-.q .row .btn{flex:1;min-width:90px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:12px 0}
+.tile{display:flex;align-items:center;gap:8px;min-height:52px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer;text-align:left;font-weight:600;font-size:14px;line-height:1.25}
+.tile .emo{margin:0}
+.tile span:last-child{flex:1;min-width:0}
+.tile:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.tile[aria-pressed="true"]::after{content:"✓";font-weight:800}
+.tile.ate[aria-pressed="true"]{background:var(--green-soft);border-color:var(--green)}
+.tile.ate[aria-pressed="true"]::after{color:var(--green)}
+.tile.toss[aria-pressed="true"]{background:var(--red-soft);border-color:var(--red)}
+.tile.toss[aria-pressed="true"]::after{color:var(--red)}
 /* scan */
 .samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .sample{cursor:pointer;border:2px solid var(--line);border-radius:12px;background:var(--sunk);padding:6px;text-align:left;display:grid;gap:6px}
@@ -488,6 +494,21 @@ function renderHeader(){
 }
 
 /* ---------- FRIDGE ---------- */
+let ci = null; // check-in in progress: {date, step, eaten:Set, tossed:Set}
+function finishCheckIn(due){
+  if (ci.busy) return; ci.busy = true;
+  const eaten = due.filter(i => ci.eaten.has(i.id)), tossed = due.filter(i => ci.tossed.has(i.id) && !ci.eaten.has(i.id));
+  const rest = due.filter(i => !eaten.includes(i) && !tossed.includes(i)); // not picked = still have it, ask again tomorrow
+  eaten.forEach(i => document.querySelectorAll(`[data-emo="${i.id}"]`).forEach(el => { el.classList.remove("pop"); el.classList.add("hop"); }));
+  tossed.forEach(i => document.querySelectorAll(`[data-emo="${i.id}"]`).forEach(el => { el.classList.remove("pop"); el.classList.add("drop"); }));
+  setTimeout(() => {
+    for (const [arr, status] of [[eaten, "eaten"], [tossed, "tossed"]]) arr.forEach(i => { i.status = status; i.closedOn = today(); });
+    (S.answered[today()] ||= []).push(...rest.map(i => i.id));
+    ci = null; save(); render();
+    const parts = [eaten.length ? `${eaten.length} eaten` : "", tossed.length ? `${tossed.length} tossed (${$m(tossed.reduce((s, i) => s + i.price, 0))} wasted)` : ""].filter(Boolean);
+    toast(parts.length ? `Check-in done: ${parts.join(" · ")}` : "Got it. We'll ask again tomorrow.");
+  }, (eaten.length || tossed.length) && !reduceMotion() ? 460 : 0);
+}
 function toggleFact(id){
   if (openFact === id) openFact = null;
   else { openFact = id; factTurn.set(id, factTurn.has(id) ? factTurn.get(id) + 1 : 0); } // each reopen shows the next fact
@@ -512,28 +533,29 @@ function renderFridge(){
           h("button", {class:"btn small ghost", "aria-label": `Dismiss the ${i.name} reminder for today`, onclick: () => { S.snoozed = {[today()]: [...snoozed, i.id]}; save(); render(); }}, "Dismiss for today"))))
     ));
   }
-  // daily check-in: urgent (0–2 days) and past-date items
+  // daily check-in: two quick screens (what did you eat? then what did you toss?) for urgent and past-date items
   const done = S.answered[today()] || [];
-  const due = list.filter(i => daysLeft(i) <= 2 && !done.includes(i.id)).slice(0, 4);
+  const due = list.filter(i => daysLeft(i) <= 2 && !done.includes(i.id));
   if (due.length){
-    const keep = i => { (S.answered[today()] ||= []).push(i.id); save(); render(); };
+    if (!ci || ci.date !== today()) ci = {date: today(), step: 1, eaten: new Set(), tossed: new Set()};
+    const step2 = ci.step === 2;
+    const pool = step2 ? due.filter(i => !ci.eaten.has(i.id)) : due;
+    const picked = step2 ? ci.tossed : ci.eaten;
     out.push(h("section", {class:"card checkin", id:"checkin"},
-      h("h3", {}, `Daily check-in · ${nice(today())}`),
-      ...due.map(i => { const d = daysLeft(i), past = d < 0;
-        return h("div", {class:"q"},
-          h("div", {class:"txt"}, emo(lookOf(i), {anim: MOTION[stage(d)], id:i.id}), past ? `${i.name} is past its date. Still good, or toss it?` : `Did you eat all the ${i.name.toLowerCase()}?`),
-          h("div", {class:"sub"}, `${daysText(d)} · paid ${$m(i.price)} at ${i.store}`),
-          h("div", {class:"row"}, past ? [
-            h("button", {class:"btn", onclick: () => keep(i)}, "Still good"),
-            h("button", {class:"btn", onclick: () => closeItem(i.id, "tossed")}, "Toss it"),
-            h("button", {class:"btn", onclick: () => closeItem(i.id, "eaten")}, "Already ate it")
-          ] : [
-            h("button", {class:"btn", onclick: () => closeItem(i.id, "eaten")}, "Eaten"),
-            h("button", {class:"btn", onclick: () => closeItem(i.id, "tossed")}, "Tossed"),
-            h("button", {class:"btn", onclick: () => keep(i)}, "Still have it")
-          ]));
-      }),
-      h("p", {class:"sub", style:"margin-top:6px"}, "One tap each. Items with 2 days or less, or past their date, show up here.")
+      h("h3", {}, `Daily check-in · ${step2 ? 2 : 1} of 2`),
+      h("h2", {}, step2 ? "What did you toss?" : "What did you eat?"),
+      pool.length
+        ? h("div", {class:"tiles"}, ...pool.map(i => h("button", {class:"tile " + (step2 ? "toss" : "ate"), type:"button", "data-ci": i.id,
+            "aria-pressed": String(picked.has(i.id)),
+            onclick: () => { picked.has(i.id) ? picked.delete(i.id) : picked.add(i.id); render(); document.querySelector(`[data-ci="${i.id}"]`)?.focus(); }},
+            emo(lookOf(i)), h("span", {}, i.name))))
+        : h("p", {class:"sub", style:"margin:10px 0 12px"}, "You ate all of it. Nice!"),
+      h("div", {class:"row"}, step2 ? [
+        h("button", {class:"btn ghost", onclick: () => { ci.step = 1; render(); }}, "Back"),
+        h("button", {class:"btn primary", onclick: () => finishCheckIn(due)}, "Done")
+      ] : [
+        h("button", {class:"btn primary", onclick: () => { ci.step = 2; render(); }}, "Next")
+      ])
     ));
   }
   // fun facts from the last scan
@@ -959,7 +981,7 @@ function renderSettings(){
       h("h3", {}, "Privacy"),
       h("p", {class:"sub"}, "Receipt photos go to Claude only to be read and are never stored. Claude is told to ignore card numbers, member IDs and names. Your item list, diet settings and check-ins stay in this browser. Recipe requests send only item names and diet tags."),
       confirmDelete
-        ? h("div", {class:"row"}, h("span", {}, "Delete everything on this device?"), h("button", {class:"btn small", style:"border-color:var(--red);color:var(--red)", onclick: () => { S = blank(); S.tab = "settings"; confirmDelete = false; scan = null; recipes = null; openFact = null; factTurn.clear(); save(); render(); toast("All data deleted"); }}, "Yes, delete"), h("button", {class:"btn small ghost", onclick: () => { confirmDelete = false; render(); }}, "Cancel"))
+        ? h("div", {class:"row"}, h("span", {}, "Delete everything on this device?"), h("button", {class:"btn small", style:"border-color:var(--red);color:var(--red)", onclick: () => { S = blank(); S.tab = "settings"; confirmDelete = false; scan = null; recipes = null; openFact = null; factTurn.clear(); ci = null; save(); render(); toast("All data deleted"); }}, "Yes, delete"), h("button", {class:"btn small ghost", onclick: () => { confirmDelete = false; render(); }}, "Cancel"))
         : h("button", {class:"btn small", onclick: () => { confirmDelete = true; render(); }}, "Delete all my data")),
     h("section", {class:"card stack"},
       h("h3", {}, "How it works"),
