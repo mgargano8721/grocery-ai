@@ -32,8 +32,9 @@ header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background
 .clock{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
 .clock .d{font-weight:600}
 .clock .sim{font:600 11px var(--body);letter-spacing:.05em;text-transform:uppercase;color:var(--amber);background:var(--amber-soft);padding:2px 7px;border-radius:999px}
-.tabs{display:flex;gap:2px;margin-top:10px;overflow-x:auto}
-.tabs button{all:unset;cursor:pointer;padding:9px 12px 10px;font-weight:500;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs{display:flex;gap:0;margin-top:10px;overflow-x:auto}
+.tabs button{all:unset;cursor:pointer;padding:9px 8px 10px;font-weight:500;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+@media (min-width:480px){.tabs{gap:2px}.tabs button{padding:9px 12px 10px}}
 .tabs button[aria-selected="true"]{color:var(--ink);border-color:var(--brand)}
 .tabs button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
 .tabs .count{font:500 11px var(--mono);background:var(--sunk);padding:1px 6px;border-radius:999px;margin-left:4px}
@@ -88,8 +89,18 @@ p{margin:0}
 .tilestep .chip{padding:5px 8px;font-size:12px;background:var(--surface);white-space:nowrap}
 .tilestep .chip[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:var(--surface)}
 /* "Did you eat it all?" in the Fridge list */
-.item .ask{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--sunk);border-radius:10px;padding:8px 10px;font-size:14px}
-.item .ask .q{flex-basis:100%;font-weight:600}
+.ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--sunk);border-radius:10px;padding:8px 10px;font-size:14px}
+.ask .q{flex-basis:100%;font-weight:600}
+.item .ask{grid-column:1/-1}
+/* Coming up: compact chips */
+.remchips{display:flex;flex-wrap:wrap;gap:6px}
+.remchip{display:inline-flex;align-items:center;gap:6px;background:var(--amber-soft);border-radius:999px;padding:4px 4px 4px 10px;font-size:14px;font-weight:600;max-width:100%}
+.remchip .emo{margin:0;font-size:18px}
+.remchip > span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.remchip .x{border:0;background:none;color:var(--muted);cursor:pointer;width:28px;height:28px;border-radius:50%;font-size:12px}
+.remchip .x:hover{background:var(--surface);color:var(--ink)}
+.remchip .x:focus-visible{outline:2px solid var(--brand)}
+.date.suggest{border-color:var(--amber)!important;background:var(--amber-soft)!important}
 .meta .some{font-weight:600;color:var(--ink)}
 /* scan */
 .samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
@@ -212,7 +223,7 @@ const MODEL_READ = "claude-sonnet-5-5", MODEL_RECIPE = "claude-haiku-5-5";
 
 /* ---------- state ---------- */
 const blank = () => ({profile:{diets:[],dislikes:""}, today:null, items:[], answered:{}, receipts:[], tests:[], tab:"fridge",
-  snoozed:{}, later:null, haul:null}); // snoozed: {date:[ids]} reminders dismissed for that day; later: date the nudge banner was put off; haul: item ids for the fun-facts card
+  snoozed:{}, later:null, haul:null, demo:true}); // demo: show the date-skip buttons; snoozed: {date:[ids]} reminders dismissed for that day; later: date the nudge banner was put off; haul: item ids for the fun-facts card
 let S = blank();
 try{ const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.items)) S = Object.assign(blank(), s); }catch(e){}
 const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} };
@@ -254,7 +265,7 @@ const rangeText = r => r ? (r[0] === r[1] ? `${r[0]} days` : `${r[0]}–${r[1]} 
 
 /* ---------- stages, food emojis & fun facts (worked out at display time, never stored) ---------- */
 const stage = d => d < 0 ? "past" : d <= 2 ? "urgent" : d <= 5 ? "expiring" : "fresh";
-const MOTION = {fresh:"bob", expiring:"wiggle", urgent:"bounce", past:""};
+const MOTION = {fresh:"", expiring:"wiggle", urgent:"bounce", past:""}; // only food that needs attention moves
 const reduceMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch(e){ return false; } };
 // Order matters: the first rule that matches wins, so specific foods come before the general words they contain.
 const RULES = [
@@ -488,7 +499,7 @@ function goCheckIn(){
 }
 
 /* ---------- header ---------- */
-const TABS = [["fridge","Fridge"],["scan","Scan receipt"],["recipes","Recipes"],["waste","Waste"],["settings","Settings"]];
+const TABS = [["fridge","Fridge"],["scan","Scan"],["recipes","Recipes"],["waste","Waste"],["settings","Settings"]];
 function renderHeader(){
   const t = document.getElementById("tabs"); t.replaceChildren();
   const urgentN = urgentItems().length;
@@ -500,9 +511,10 @@ function renderHeader(){
   const c = document.getElementById("clock"); c.replaceChildren(...[
     h("span", {class:"sub"}, "Today"), h("span", {class:"d"}, nice(today())),
     S.today ? h("span", {class:"sim"}, "Simulated") : null,
-    h("button", {class:"btn small", title:"Move the app's date forward one day", onclick: () => { S.today = addDays(today(), 1); save(); render(); }}, "+1 day"),
-    h("button", {class:"btn small", title:"Skip ahead three days to trigger check-ins", onclick: () => { S.today = addDays(today(), 3); save(); render(); toast("Skipped ahead 3 days"); }}, "+3 days"),
-    S.today ? h("button", {class:"btn small ghost", onclick: () => { S.today = null; save(); render(); }}, "Real date") : null
+    // demo controls: turn off in Settings › Demo mode
+    S.demo ? h("button", {class:"btn small", title:"Move the app's date forward one day", onclick: () => { S.today = addDays(today(), 1); save(); render(); }}, "+1 day") : null,
+    S.demo ? h("button", {class:"btn small", title:"Skip ahead three days to trigger check-ins", onclick: () => { S.today = addDays(today(), 3); save(); render(); toast("Skipped ahead 3 days"); }}, "+3 days") : null,
+    S.demo && S.today ? h("button", {class:"btn small ghost", onclick: () => { S.today = null; save(); render(); }}, "Real date") : null
   ].filter(Boolean));
 }
 
@@ -542,15 +554,17 @@ function renderFridge(){
   const snoozed = S.snoozed?.[today()] || [];
   const soon = list.filter(i => stage(daysLeft(i)) === "expiring" && !snoozed.includes(i.id));
   if (soon.length){
+    // compact: one chip per food (✕ dismisses it for today), one Plan a meal button for the card
     out.push(h("section", {class:"card remind"},
       h("div", {class:"row"}, h("h2", {}, "Coming up"), h("span", {class:"spacer"}), h("span", {class:"pill amber"}, `${soon.length} expiring`)),
-      h("p", {class:"sub", style:"margin:4px 0 2px"}, "Reminders for food with 3–5 days left, so you can plan ahead. Fresh food stays off this list."),
-      ...soon.map(i => h("div", {class:"rem"},
-        h("div", {class:"nm"}, emo(lookOf(i), {anim:"wiggle", id:i.id}), i.name),
-        h("div", {class:"meta"}, h("span", {class:"days amber"}, daysText(daysLeft(i))), ` · use by ${nice(i.expires)}`),
-        h("div", {class:"row"},
-          h("button", {class:"btn small", onclick: () => { S.tab = "recipes"; save(); render(); window.scrollTo(0,0); }}, "Plan a meal"),
-          h("button", {class:"btn small ghost", "aria-label": `Dismiss the ${i.name} reminder for today`, onclick: () => { S.snoozed = {[today()]: [...snoozed, i.id]}; save(); render(); }}, "Dismiss for today"))))
+      h("p", {class:"sub", style:"margin:2px 0 10px"}, "These have 3–5 days left. Plan a meal before they turn."),
+      h("div", {class:"remchips"}, ...soon.map(i => h("span", {class:"remchip"},
+        emo(lookOf(i), {anim:"wiggle", id:i.id}), h("span", {}, i.name), h("span", {class:"days amber"}, `${daysLeft(i)}d`),
+        h("button", {type:"button", class:"x", "aria-label": `Dismiss the ${i.name} reminder for today`,
+          onclick: () => { S.snoozed = {[today()]: [...snoozed, i.id]}; save(); render(); }}, "✕")))),
+      h("div", {class:"row", style:"margin-top:10px"},
+        h("button", {class:"btn small primary", onclick: () => { S.tab = "recipes"; save(); render(); window.scrollTo(0,0); }}, "Plan a meal"),
+        h("button", {class:"btn small ghost", onclick: () => { S.snoozed = {[today()]: [...snoozed, ...soon.map(i => i.id)]}; save(); render(); }}, "Dismiss all for today"))
     ));
   }
   // daily check-in: two quick screens (what did you eat? then what did you toss?) for urgent and past-date items
@@ -589,7 +603,8 @@ function renderFridge(){
     ));
   }
   // fun facts from the last scan
-  const haul = (S.haul || []).map(id => S.items.find(x => x.id === id)).filter(Boolean);
+  // fun facts card shows on the day of the scan only
+  const haul = S.haul?.date === today() ? S.haul.ids.map(id => S.items.find(x => x.id === id)).filter(Boolean) : [];
   if (haul.length){
     out.push(h("section", {class:"card"},
       h("div", {class:"row"}, h("h2", {}, "Fun facts from your haul"), h("span", {class:"spacer"}),
@@ -620,7 +635,7 @@ function renderFridge(){
             button: {"aria-label": `Fun fact about ${i.name}`, "aria-expanded": String(open), title: "Tap for a fun fact", onclick: () => toggleFact(i.id)}}), i.name),
           h("div", {class:"meta"}, h("span", {class:"days " + t}, daysText(d)),
             i.partial ? h("b", {class:"some"}, " · some eaten") : null, ` · ${i.storage} · ${$m(i.price)} · `,
-            i.source === "usda" ? `USDA: ${rangeText(i.range)}` : i.source === "label" ? "date from package" : "date you set"),
+            i.source === "usda" ? `USDA: ${rangeText(i.range)}` : i.source === "label" ? "date from package" : i.source === "suggested" ? "suggested date, check package" : "date you set"),
           open ? h("p", {class:"fact"}, h("b", {}, "Fun fact: "), factFor(i, factTurn.get(i.id) || 0)) : null),
         h("div", {class:"acts"},
           h("button", {class:"btn small", "aria-label": `Mark ${i.name} eaten`, "aria-expanded": String(ask === i.id),
@@ -764,11 +779,13 @@ function scoreAgainstKey(id, rows){
     summary:{itemsFound:`${found}/${n}`, usdaMatch:`${matched}/${n}`, wrongAdds: falseAdds.length, perfect: found === n && matched === n && !falseAdds.length}};
 }
 
+const SUGGEST_DAYS = 7;
 function rowExpiry(r){
   const purchase = scan.dateToday ? today() : scan.purchase;
   if (r.labelDate) return {date: r.labelDate, source: "label", range: null};
   const rg = zoneRange(r.fkId, r.storage);
-  if (!rg) return null;
+  // No USDA time (milk, juice...): suggest a week out, clearly marked so the user checks the package
+  if (!rg) return {date: addDays(purchase, SUGGEST_DAYS), source: "suggested", range: null};
   return {date: addDays(purchase, rg[0]), source: "usda", range: rg};
 }
 function confirmScan(){
@@ -785,9 +802,9 @@ function confirmScan(){
   // new emojis pop in on the Fridge tab; fun facts for up to 3 different foods, food-specific facts first
   popIds = new Set(added.map(i => i.id));
   const seen = new Set();
-  S.haul = [...added].sort((a, b) => (FACTS[lookOf(b).key] ? 1 : 0) - (FACTS[lookOf(a).key] ? 1 : 0))
+  S.haul = {date: today(), ids: [...added].sort((a, b) => (FACTS[lookOf(b).key] ? 1 : 0) - (FACTS[lookOf(a).key] ? 1 : 0))
     .filter(i => { const k = lookOf(i).key || lookOf(i).e; if (seen.has(k)) return false; seen.add(k); return true; })
-    .slice(0, 3).map(i => i.id);
+    .slice(0, 3).map(i => i.id)};
   // privacy: the photo is dropped once the list is saved
   if (scan.url && !scan.sampleId) URL.revokeObjectURL(scan.url);
   scan = null; S.tab = "fridge"; save(); render(); toast(`Added ${rows.length} items to your fridge`);
@@ -868,8 +885,8 @@ function reviewRow(r){
       r.include ? (e && e.source === "usda"
         ? h("div", {class:"calc"}, `USDA: ${rangeText(e.range)} in the ${r.storage} → use by `, h("b", {}, nice(e.date)), warn ? " · check this match" : "",
             h("button", {class:"btn small ghost", onclick: () => { r.labelDate = e.date; rerender(); }}, "Use package date instead"))
-        : h("div", {class:"row calc"}, need ? "No USDA time for this item here. Enter the date on the package:" : "Date from package:",
-            h("input", {type:"date", class:"date", value: r.labelDate, "aria-label":`Package date for ${r.name}`, onchange: ev => { r.labelDate = ev.target.value; rerender(); }}))) : null
+        : h("div", {class:"row calc"}, e?.source === "suggested" ? `No USDA time for this food, so we picked ${SUGGEST_DAYS} days out. Check the package date:` : "Date from package:",
+            h("input", {type:"date", class:"date" + (e?.source === "suggested" ? " suggest" : ""), value: e?.date || "", "aria-label":`Package date for ${r.name}`, onchange: ev => { r.labelDate = ev.target.value; rerender(); }}))) : null
     ));
 }
 
@@ -928,9 +945,12 @@ Reply with ONLY a JSON array of 3 objects:
   }
   render();
 }
-function cookRecipe(rec){
-  rec.uses.forEach(id => { const it = S.items[id]; if (it && it.status === "active"){ it.status = "eaten"; it.closedOn = today(); } });
-  save(); recipes.list = recipes.list.filter(r => r !== rec); render(); toast(`Enjoy! ${rec.uses.length} items marked as eaten`);
+let cookAsk = null; // recipe showing "Did you use them all up?"
+function cookRecipe(rec, all){
+  const used = rec.uses.map(id => S.items[id]).filter(it => it && it.status === "active");
+  used.forEach(it => { if (all){ it.status = "eaten"; it.closedOn = today(); } else eatSome(it); });
+  cookAsk = null; save(); recipes.list = recipes.list.filter(r => r !== rec); render();
+  toast(all ? `Enjoy! ${used.length} item${used.length === 1 ? "" : "s"} marked as eaten` : `Enjoy! The leftovers stay in your fridge, marked "some eaten"`);
 }
 function renderRecipes(){
   const out = [];
@@ -958,8 +978,13 @@ function renderRecipes(){
           ...rec.pantry_staples.map(p => h("span", {class:"pill gray"}, p))),
         flags.length ? h("div", {class:"notice bad"}, "Check before cooking: this recipe " + flags.join("; ") + ".") : null,
         h("ol", {}, ...rec.steps.map(s => h("li", {}, s))),
-        h("div", {class:"row"}, h("button", {class:"btn primary", onclick: () => cookRecipe(rec)}, "I cooked this"),
-          h("span", {class:"sub"}, `Marks ${rec.uses.filter(id => byId.has(id)).length} items as eaten`))));
+        cookAsk === rec
+          ? h("div", {class:"ask"}, h("span", {class:"q"}, "Did you use them all up?"),
+              h("button", {class:"btn small primary", "data-cook": "yes", onclick: () => cookRecipe(rec, true)}, "Yes, all used"),
+              h("button", {class:"btn small", onclick: () => cookRecipe(rec, false)}, "Some left over"),
+              h("button", {class:"btn small ghost", onclick: () => { cookAsk = null; render(); }}, "Cancel"))
+          : h("div", {class:"row"}, h("button", {class:"btn primary", onclick: () => { cookAsk = rec; render(); document.querySelector('[data-cook="yes"]')?.focus(); }}, "I cooked this"),
+              h("span", {class:"sub"}, `Uses ${rec.uses.filter(id => byId.has(id)).length} items from your fridge`))));
     });
     out.push(h("p", {class:"foot"}, `Recipes by ${recipes.model}. Always check ingredients for allergies; dates are guidance, not a food-safety guarantee.`));
   }
@@ -1022,11 +1047,18 @@ function renderSettings(){
       h("h3", {}, "Privacy"),
       h("p", {class:"sub"}, "Receipt photos go to Claude only to be read and are never stored. Claude is told to ignore card numbers, member IDs and names. Your item list, diet settings and check-ins stay in this browser. Recipe requests send only item names and diet tags."),
       confirmDelete
-        ? h("div", {class:"row"}, h("span", {}, "Delete everything on this device?"), h("button", {class:"btn small", style:"border-color:var(--red);color:var(--red)", onclick: () => { S = blank(); S.tab = "settings"; confirmDelete = false; scan = null; recipes = null; openFact = null; factTurn.clear(); ci = null; ask = null; save(); render(); toast("All data deleted"); }}, "Yes, delete"), h("button", {class:"btn small ghost", onclick: () => { confirmDelete = false; render(); }}, "Cancel"))
+        ? h("div", {class:"row"}, h("span", {}, "Delete everything on this device?"), h("button", {class:"btn small", style:"border-color:var(--red);color:var(--red)", onclick: () => { S = blank(); S.tab = "settings"; confirmDelete = false; scan = null; recipes = null; openFact = null; factTurn.clear(); ci = null; ask = null; cookAsk = null; save(); render(); toast("All data deleted"); }}, "Yes, delete"), h("button", {class:"btn small ghost", onclick: () => { confirmDelete = false; render(); }}, "Cancel"))
         : h("button", {class:"btn small", onclick: () => { confirmDelete = true; render(); }}, "Delete all my data")),
     h("section", {class:"card stack"},
+      h("h3", {}, "Demo mode"),
+      h("label", {class:"row"}, h("input", {type:"checkbox", id:"demo-mode", checked: S.demo, style:"width:18px;height:18px;accent-color:var(--brand)",
+        onchange: e => { S.demo = e.target.checked; if (!S.demo) S.today = null; save(); render(); toast(S.demo ? "Demo mode on" : "Demo mode off: back to today's date"); }}),
+        "Show the +1 day and +3 days buttons for testing"),
+      h("p", {class:"sub"}, "Handy for demos: skip ahead to see reminders, nudges and the check-in. Turning it off returns the app to today's date.")),
+    h("section", {class:"card stack"},
       h("h3", {}, "How it works"),
-      h("p", {class:"sub"}, `Receipts are read by Claude Sonnet 5.5 (accuracy matters most). Recipes come from Claude Haiku 5.5 (fast and cheap). Shelf life always comes from the USDA FSIS FoodKeeper data (${FK.length} foods, public domain): the app uses the shorter end of each range, counted from the purchase date. AI never guesses how long food lasts.`)),
+      h("p", {class:"sub"}, `Receipts are read by Claude Sonnet 5.5 (accuracy matters most). Recipes come from Claude Haiku 5.5 (fast and cheap). Shelf life always comes from the USDA FSIS FoodKeeper data (${FK.length} foods, public domain): the app uses the shorter end of each range, counted from the purchase date. AI never guesses how long food lasts. When USDA has no time for a food (like milk), the app suggests a date ${SUGGEST_DAYS} days out and marks it so you check the package.`),
+      h("p", {class:"sub"}, "Food with 3–5 days left shows under Coming up. Food with 2 days or less gets a daily check-in: tap what you ate (all of it, or some), then what you tossed. Anything you don't tap stays in your fridge. Tossing food that was partly eaten counts about half its price as waste. The fun facts are built into the app; no AI is used for them.")),
     h("p", {class:"foot"}, "Grocery AI · Applied AI Lab capstone prototype · sample receipts are fictional")
   ];
 }
@@ -1050,7 +1082,8 @@ function render(){
   renderHeader();
   const m = document.getElementById("main");
   const views = {fridge: renderFridge, scan: renderScan, recipes: renderRecipes, waste: renderWaste, settings: renderSettings};
-  m.replaceChildren(...[renderNudge(), ...(views[S.tab] || renderFridge)()].filter(Boolean));
+  // the nudge banner shows on the other tabs; the Fridge tab already has the check-in
+  m.replaceChildren(...[S.tab !== "fridge" ? renderNudge() : null, ...(views[S.tab] || renderFridge)()].filter(Boolean));
   popIds = null; // the pop-in plays once, right after a scan
 }
 render();
