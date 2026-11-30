@@ -81,6 +81,22 @@ p{margin:0}
 .tile.ate[aria-pressed="true"]::after{color:var(--green)}
 .tile.toss[aria-pressed="true"]{background:var(--red-soft);border-color:var(--red)}
 .tile.toss[aria-pressed="true"]::after{color:var(--red)}
+.tile small{display:block;font-weight:500;font-size:12px;color:var(--muted)}
+.tilewrap{display:grid;gap:4px;background:var(--green-soft);border:1px solid var(--green);border-radius:12px;padding-bottom:8px}
+.tilewrap .tile.ate[aria-pressed="true"]{background:transparent;border-color:transparent}
+.tilestep{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 10px;font-size:13px}
+/* servings */
+.stepper{display:inline-flex;align-items:center;gap:6px}
+.stepper .btn{min-width:34px;padding:5px 0;text-align:center}
+.stepper output{min-width:2ch;text-align:center;font-weight:600}
+.item .portion{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--sunk);border-radius:10px;padding:8px 10px;font-size:14px}
+.meta .left{font-weight:600;color:var(--ink)}
+.ritem input.serv{width:76px}
+.eatrows{display:grid;gap:10px}
+.eatrow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
+.eatrow .nm{font-weight:600}
+.eatrow .t{height:10px;background:var(--sunk);border-radius:5px;overflow:hidden}
+.eatrow .t i{display:block;height:100%;background:var(--green);border-radius:5px}
 /* scan */
 .samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .sample{cursor:pointer;border:2px solid var(--line);border-radius:12px;background:var(--sunk);padding:6px;text-align:left;display:grid;gap:6px}
@@ -202,7 +218,7 @@ const MODEL_READ = "claude-sonnet-5-5", MODEL_RECIPE = "claude-haiku-5-5";
 
 /* ---------- state ---------- */
 const blank = () => ({profile:{diets:[],dislikes:""}, today:null, items:[], answered:{}, receipts:[], tests:[], tab:"fridge",
-  snoozed:{}, later:null, haul:null}); // snoozed: {date:[ids]} reminders dismissed for that day; later: date the nudge banner was put off; haul: item ids for the fun-facts card
+  snoozed:{}, later:null, haul:null, log:[]}); // log: [{id, date, kind:"ate"|"tossed", n servings, value $}]; snoozed: {date:[ids]} reminders dismissed for that day; later: date the nudge banner was put off; haul: item ids for the fun-facts card
 let S = blank();
 try{ const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.items)) S = Object.assign(blank(), s); }catch(e){}
 const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} };
@@ -452,6 +468,35 @@ const factTurn = new Map(); // which fact to show next per item
 
 /* ---------- item helpers ---------- */
 const active = () => S.items.filter(i => i.status === "active");
+/* servings: each item has servings (pack size) and left; every eat/toss is logged so Waste counts by serving */
+const srv = i => Math.max(1, i.servings || 1);
+const leftOf = i => i.status === "active" ? (i.left ?? srv(i)) : 0;
+const perServ = i => i.price / srv(i);
+function logUse(i, kind, n){ if (n > 0) S.log.push({id: i.id, date: today(), kind, n, value: Math.round(perServ(i) * n * 100) / 100}); }
+function eatServings(i, n){ n = Math.min(n, leftOf(i)); logUse(i, "ate", n); i.left = leftOf(i) - n; if (i.left <= 0){ i.status = "eaten"; i.closedOn = today(); } }
+function tossRest(i){ const n = leftOf(i); logUse(i, "tossed", n); i.left = 0; i.status = "tossed"; i.closedOn = today(); }
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+function guessServings(line, name){ // pack size printed on the receipt line or name, e.g. 10CT, 1DZ, 6PK, "(4)"
+  const s = `${line || ""} ${name || ""}`.toUpperCase(); let m;
+  if ((m = s.match(/(\d+)\s*DZ\b/))) return Math.min(100, +m[1] * 12);
+  if (/\bDOZEN\b/.test(s)) return 12;
+  if ((m = s.match(/(\d+)\s*-?\s*(CT|PK|PACK|COUNT)\b/))) return Math.min(100, Math.max(1, +m[1]));
+  if ((m = s.match(/\((\d+)\)/))) return Math.min(100, Math.max(1, +m[1]));
+  return 1;
+}
+function stepper(v, min, max, set, key, what){ // − value + ; keeps keyboard focus on the button pressed
+  const go = (nv, sign) => { set(Math.max(min, Math.min(max, nv))); render(); document.querySelector(`[data-step="${key}${sign}"]:not([disabled])`)?.focus(); };
+  return h("span", {class:"stepper"},
+    h("button", {type:"button", class:"btn small", "data-step": key + "-", "aria-label": `One fewer ${what}`, disabled: v <= min ? true : null, onclick: () => go(v - 1, "-")}, "−"),
+    h("output", {class:"mono", "aria-live":"polite"}, v),
+    h("button", {type:"button", class:"btn small", "data-step": key + "+", "aria-label": `One more ${what}`, disabled: v >= max ? true : null, onclick: () => go(v + 1, "+")}, "+"));
+}
+function migrate(){ // older saves: closed items had no log entries
+  if (!Array.isArray(S.log)) S.log = [];
+  const logged = new Set(S.log.map(e => e.id));
+  S.items.forEach(i => { if (i.status !== "active" && !logged.has(i.id))
+    S.log.push({id: i.id, date: i.closedOn || today(), kind: i.status === "tossed" ? "tossed" : "ate", n: srv(i), value: i.price}); });
+}
 const daysLeft = i => diff(i.expires, today());
 const tone = d => d <= 2 ? "red" : d <= 5 ? "amber" : "green";
 const daysText = d => d < 0 ? `Past date by ${-d} day${d === -1 ? "" : "s"}` : d === 0 ? "Use today" : `${d} day${d === 1 ? "" : "s"} left`;
@@ -464,8 +509,10 @@ function closeItem(id, status){
   closing.add(id);
   setTimeout(() => {
     closing.delete(id);
-    it.status = status; it.closedOn = today(); if (openFact === id) openFact = null; save(); render();
-    toast(status === "tossed" ? `Tossed ${it.name}: ${$m(it.price)} added to waste` : `Nice, ${it.name} marked as eaten`);
+    const val = perServ(it) * leftOf(it), partial = leftOf(it) < srv(it);
+    status === "tossed" ? tossRest(it) : eatServings(it, leftOf(it));
+    if (openFact === id) openFact = null; save(); render();
+    toast(status === "tossed" ? `Tossed ${partial ? "the rest of the " + it.name.toLowerCase() : it.name}: ${$m(val)} added to waste` : `Nice, ${it.name} marked as eaten`);
   }, els.length && !reduceMotion() ? 460 : 0);
 }
 const urgentItems = () => active().filter(i => stage(daysLeft(i)) === "urgent").sort((a, b) => daysLeft(a) - daysLeft(b));
@@ -494,20 +541,27 @@ function renderHeader(){
 }
 
 /* ---------- FRIDGE ---------- */
-let ci = null; // check-in in progress: {date, step, eaten:Set, tossed:Set}
+let ci = null;      // check-in in progress: {date, step, eaten:Set, amt:Map(id → servings eaten), tossed:Set}
+let portion = null; // Fridge list "How many did you eat?" picker: {id, n}
+const ciAte = i => ci.eaten.has(i.id) ? Math.min(ci.amt.get(i.id) ?? leftOf(i), leftOf(i)) : 0;
 function finishCheckIn(due){
   if (ci.busy) return; ci.busy = true;
-  const eaten = due.filter(i => ci.eaten.has(i.id)), tossed = due.filter(i => ci.tossed.has(i.id) && !ci.eaten.has(i.id));
-  const rest = due.filter(i => !eaten.includes(i) && !tossed.includes(i)); // not picked = still have it, ask again tomorrow
-  eaten.forEach(i => document.querySelectorAll(`[data-emo="${i.id}"]`).forEach(el => { el.classList.remove("pop"); el.classList.add("hop"); }));
+  const ate = due.map(i => [i, ciAte(i)]).filter(([, n]) => n > 0);
+  const ateAll = ate.filter(([i, n]) => n >= leftOf(i)).map(([i]) => i);
+  const tossed = due.filter(i => ci.tossed.has(i.id) && !ateAll.includes(i)); // tosses whatever is left after eating
+  const rest = due.filter(i => !ateAll.includes(i) && !tossed.includes(i));    // still have it (some or all): ask again tomorrow
+  ateAll.forEach(i => document.querySelectorAll(`[data-emo="${i.id}"]`).forEach(el => { el.classList.remove("pop"); el.classList.add("hop"); }));
   tossed.forEach(i => document.querySelectorAll(`[data-emo="${i.id}"]`).forEach(el => { el.classList.remove("pop"); el.classList.add("drop"); }));
   setTimeout(() => {
-    for (const [arr, status] of [[eaten, "eaten"], [tossed, "tossed"]]) arr.forEach(i => { i.status = status; i.closedOn = today(); });
+    const servEaten = ate.reduce((s, [, n]) => s + n, 0);
+    ate.forEach(([i, n]) => eatServings(i, n));
+    const wasted = tossed.reduce((s, i) => s + perServ(i) * leftOf(i), 0);
+    tossed.forEach(tossRest);
     (S.answered[today()] ||= []).push(...rest.map(i => i.id));
     ci = null; save(); render();
-    const parts = [eaten.length ? `${eaten.length} eaten` : "", tossed.length ? `${tossed.length} tossed (${$m(tossed.reduce((s, i) => s + i.price, 0))} wasted)` : ""].filter(Boolean);
+    const parts = [servEaten ? `ate ${plural(servEaten, "serving")}` : "", tossed.length ? `${tossed.length} tossed (${$m(wasted)} wasted)` : ""].filter(Boolean);
     toast(parts.length ? `Check-in done: ${parts.join(" · ")}` : "Got it. We'll ask again tomorrow.");
-  }, (eaten.length || tossed.length) && !reduceMotion() ? 460 : 0);
+  }, (ateAll.length || tossed.length) && !reduceMotion() ? 460 : 0);
 }
 function toggleFact(id){
   if (openFact === id) openFact = null;
@@ -537,18 +591,28 @@ function renderFridge(){
   const done = S.answered[today()] || [];
   const due = list.filter(i => daysLeft(i) <= 2 && !done.includes(i.id));
   if (due.length){
-    if (!ci || ci.date !== today()) ci = {date: today(), step: 1, eaten: new Set(), tossed: new Set()};
+    if (!ci || ci.date !== today()) ci = {date: today(), step: 1, eaten: new Set(), amt: new Map(), tossed: new Set()};
     const step2 = ci.step === 2;
-    const pool = step2 ? due.filter(i => !ci.eaten.has(i.id)) : due;
+    const remaining = i => leftOf(i) - ciAte(i);
+    const pool = step2 ? due.filter(i => remaining(i) > 0) : due;
     const picked = step2 ? ci.tossed : ci.eaten;
+    const tile = i => {
+      const sel = picked.has(i.id);
+      const btn = h("button", {class:"tile " + (step2 ? "toss" : "ate"), type:"button", "data-ci": i.id, "aria-pressed": String(sel),
+        onclick: () => { if (sel) picked.delete(i.id); else { picked.add(i.id); if (!step2) ci.amt.set(i.id, leftOf(i)); }
+          render(); document.querySelector(`[data-ci="${i.id}"]`)?.focus(); }},
+        emo(lookOf(i)), h("span", {}, i.name, srv(i) > 1 ? h("small", {}, step2 && ciAte(i) ? `${remaining(i)} left to toss` : `${leftOf(i)} of ${srv(i)} left`) : null));
+      // multi-serving foods: choose how many were eaten
+      return !step2 && sel && leftOf(i) > 1
+        ? h("div", {class:"tilewrap"}, btn, h("div", {class:"tilestep"},
+            stepper(ciAte(i), 1, leftOf(i), v => ci.amt.set(i.id, v), "c" + i.id, "serving"), h("span", {}, `of ${leftOf(i)} eaten`)))
+        : btn;
+    };
     out.push(h("section", {class:"card checkin", id:"checkin"},
       h("h3", {}, `Daily check-in · ${step2 ? 2 : 1} of 2`),
       h("h2", {}, step2 ? "What did you toss?" : "What did you eat?"),
       pool.length
-        ? h("div", {class:"tiles"}, ...pool.map(i => h("button", {class:"tile " + (step2 ? "toss" : "ate"), type:"button", "data-ci": i.id,
-            "aria-pressed": String(picked.has(i.id)),
-            onclick: () => { picked.has(i.id) ? picked.delete(i.id) : picked.add(i.id); render(); document.querySelector(`[data-ci="${i.id}"]`)?.focus(); }},
-            emo(lookOf(i)), h("span", {}, i.name))))
+        ? h("div", {class:"tiles"}, ...pool.map(tile))
         : h("p", {class:"sub", style:"margin:10px 0 12px"}, "You ate all of it. Nice!"),
       h("div", {class:"row"}, step2 ? [
         h("button", {class:"btn ghost", onclick: () => { ci.step = 1; render(); }}, "Back"),
@@ -588,12 +652,24 @@ function renderFridge(){
         h("div", {},
           h("div", {class:"nm"}, emo(lookOf(i), {anim: MOTION[st], id: i.id, pop: popIds?.has(i.id) ? popN++ : null,
             button: {"aria-label": `Fun fact about ${i.name}`, "aria-expanded": String(open), title: "Tap for a fun fact", onclick: () => toggleFact(i.id)}}), i.name),
-          h("div", {class:"meta"}, h("span", {class:"days " + t}, daysText(d)), ` · ${i.storage} · ${$m(i.price)} · `,
+          h("div", {class:"meta"}, h("span", {class:"days " + t}, daysText(d)),
+            srv(i) > 1 ? h("b", {class:"left"}, ` · ${leftOf(i)} of ${srv(i)} left`) : null, ` · ${i.storage} · ${$m(i.price)} · `,
             i.source === "usda" ? `USDA: ${rangeText(i.range)}` : i.source === "label" ? "date from package" : "date you set"),
           open ? h("p", {class:"fact"}, h("b", {}, "Fun fact: "), factFor(i, factTurn.get(i.id) || 0)) : null),
         h("div", {class:"acts"},
-          h("button", {class:"btn small", "aria-label": `Mark ${i.name} eaten`, onclick: () => closeItem(i.id, "eaten")}, "Eaten"),
-          h("button", {class:"btn small", "aria-label": `Mark ${i.name} tossed`, onclick: () => closeItem(i.id, "tossed")}, "Tossed")));
+          h("button", {class:"btn small", "aria-label": `Mark ${i.name} eaten`, "aria-expanded": srv(i) > 1 ? String(portion?.id === i.id) : null,
+            onclick: () => { if (srv(i) > 1){ portion = portion?.id === i.id ? null : {id: i.id, n: leftOf(i)}; render(); } else closeItem(i.id, "eaten"); }}, "Eaten"),
+          h("button", {class:"btn small", "aria-label": `Mark ${srv(i) > 1 ? "the rest of " : ""}${i.name} tossed`, onclick: () => closeItem(i.id, "tossed")}, "Tossed")),
+        portion?.id === i.id ? h("div", {class:"portion"},
+          h("span", {style:"flex-basis:100%;font-weight:600"}, "How many did you eat?"),
+          stepper(portion.n, 1, leftOf(i), v => { portion.n = v; }, "p" + i.id, "serving"),
+          h("span", {class:"sub"}, `of ${leftOf(i)}`),
+          h("span", {class:"spacer"}),
+          h("button", {class:"btn small primary", onclick: () => {
+            const n = portion.n; portion = null;
+            if (n >= leftOf(i)) { render(); closeItem(i.id, "eaten"); return; }
+            eatServings(i, n); save(); render(); toast(`Logged ${plural(n, "serving")} of ${i.name.toLowerCase()} · ${leftOf(i)} left`); }}, "Save"),
+          h("button", {class:"btn small ghost", onclick: () => { portion = null; render(); }}, "Cancel")) : null);
     })),
     h("div", {class:"row", style:"margin-top:10px"},
       h("button", {class:"btn primary", onclick: () => { S.tab = "recipes"; render(); }}, "Cook with what expires first"),
@@ -633,12 +709,13 @@ Rules:
 - is_food = true only for food or drink the household will store and eat. Set is_food = false and give exclude_reason for: "non-food" (paper towels, soap...), "fee" (bag fee, bottle deposit), "discount" (club savings), "coupon", "voided" (an item that is voided later on the receipt AND the void line itself).
 - For food items, choose foodkeeper_id: the id of the closest food in the USDA FoodKeeper list below ("id|name|category"). Prefer fresh items over canned/frozen unless the receipt says otherwise. If nothing fits, use null.
 - storage = where this item is normally kept at home after purchase: "fridge", "pantry" or "freezer".
+- count = how many units or pieces were bought when the receipt shows it ("10CT" = 10, "6PK" = 6, "1DZ" = 12, a quantity line like "4 @ 1.25" = 4), otherwise 1.
 - match_confidence = "high", "medium" or "low" for the FoodKeeper match.
 - purchase_date: the receipt date as YYYY-MM-DD (assume 20xx for 2-digit years), or null if unreadable.
 - PRIVACY: never copy card numbers, loyalty/member numbers, people's names, or authorization codes into any field.
 
 JSON shape:
-{"store":"STORE NAME","purchase_date":"2026-11-28","items":[{"line":"BROCCOLI CROWNS","name":"Broccoli crowns","price":2.49,"is_food":true,"exclude_reason":null,"foodkeeper_id":244,"storage":"fridge","match_confidence":"high"}]}
+{"store":"STORE NAME","purchase_date":"2026-11-28","items":[{"line":"BROCCOLI CROWNS","name":"Broccoli crowns","price":2.49,"is_food":true,"exclude_reason":null,"foodkeeper_id":244,"storage":"fridge","match_confidence":"high","count":1}]}
 
 USDA FoodKeeper list:
 ${list}`;
@@ -697,7 +774,8 @@ function loadResult(data){
     let storage = ZONES.includes(it.storage) ? it.storage : bestZone(fkId);
     if (fkId != null && storage !== "freezer" && !zoneRange(fkId, storage)) storage = bestZone(fkId);
     return {k, include: !!it.is_food, line: String(it.line || "").slice(0, 60), name: String(it.name || it.line || "").slice(0, 60),
-      price: Number(it.price) || 0, reason: it.exclude_reason || null, fkId, storage, conf: it.match_confidence || "medium", labelDate: ""};
+      price: Number(it.price) || 0, reason: it.exclude_reason || null, fkId, storage, conf: it.match_confidence || "medium", labelDate: "",
+      servings: Math.min(100, Math.max(Number.isInteger(it.count) && it.count > 0 ? it.count : 1, guessServings(it.line, it.name)))};
   });
   scan.accuracy = scan.sampleId && !scan.simulated ? scoreAgainstKey(scan.sampleId, scan.rows) : null;
   if (scan.accuracy){ S.tests.unshift({at: new Date().toISOString(), receipt: scan.sampleId, model: scan.model, seconds: scan.seconds, ...scan.accuracy.summary}); S.tests = S.tests.slice(0, 40); save(); }
@@ -742,7 +820,8 @@ function confirmScan(){
   const added = [];
   rows.forEach(r => { const e = rowExpiry(r);
     const it = {id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()), name: r.name, line: r.line, store: scan.store, price: r.price,
-      fkId: r.fkId, storage: r.storage, bought: purchase, expires: e.date, source: e.source, range: e.range, status: "active"};
+      fkId: r.fkId, storage: r.storage, bought: purchase, expires: e.date, source: e.source, range: e.range, status: "active",
+      servings: r.servings || 1, left: r.servings || 1};
     S.items.push(it); added.push(it); });
   S.receipts.push({store: scan.store, date: purchase, count: rows.length, sample: scan.sampleId});
   // new emojis pop in on the Fridge tab; fun facts for up to 3 different foods, food-specific facts first
@@ -832,7 +911,11 @@ function reviewRow(r){
         ? h("div", {class:"calc"}, `USDA: ${rangeText(e.range)} in the ${r.storage} → use by `, h("b", {}, nice(e.date)), warn ? " · check this match" : "",
             h("button", {class:"btn small ghost", onclick: () => { r.labelDate = e.date; rerender(); }}, "Use package date instead"))
         : h("div", {class:"row calc"}, need ? "No USDA time for this item here. Enter the date on the package:" : "Date from package:",
-            h("input", {type:"date", class:"date", value: r.labelDate, "aria-label":`Package date for ${r.name}`, onchange: ev => { r.labelDate = ev.target.value; rerender(); }}))) : null
+            h("input", {type:"date", class:"date", value: r.labelDate, "aria-label":`Package date for ${r.name}`, onchange: ev => { r.labelDate = ev.target.value; rerender(); }}))) : null,
+      r.include ? h("label", {class:"row calc"}, "Servings in pack",
+        h("input", {type:"number", class:"serv mono", min:"1", max:"100", step:"1", value: String(r.servings), "aria-label": `Servings in ${r.name}`,
+          onchange: ev => { r.servings = Math.max(1, Math.min(100, Math.round(Number(ev.target.value)) || 1)); rerender(); }}),
+        r.servings > 1 ? h("span", {}, `${$m(r.price / r.servings)} each`) : null) : null
     ));
 }
 
@@ -892,7 +975,7 @@ Reply with ONLY a JSON array of 3 objects:
   render();
 }
 function cookRecipe(rec){
-  rec.uses.forEach(id => { const it = S.items[id]; if (it && it.status === "active"){ it.status = "eaten"; it.closedOn = today(); } });
+  rec.uses.forEach(id => { const it = S.items[id]; if (it && it.status === "active") eatServings(it, leftOf(it)); });
   save(); recipes.list = recipes.list.filter(r => r !== rec); render(); toast(`Enjoy! ${rec.uses.length} items marked as eaten`);
 }
 function renderRecipes(){
@@ -931,30 +1014,45 @@ function renderRecipes(){
 
 /* ---------- WASTE ---------- */
 function renderWaste(){
-  const closed = S.items.filter(i => i.status !== "active" && i.closedOn && diff(today(), i.closedOn) < 30);
-  const tossed = closed.filter(i => i.status === "tossed"), eaten = closed.filter(i => i.status === "eaten");
-  const sum = a => a.reduce((s, i) => s + i.price, 0);
+  // everything is counted by serving from the log, so half a pack eaten and half tossed counts half the price as waste
+  const byId = new Map(S.items.map(i => [i.id, i]));
+  const recent = S.log.filter(e => byId.has(e.id) && diff(today(), e.date) < 30);
+  const tossed = recent.filter(e => e.kind === "tossed"), ate = recent.filter(e => e.kind === "ate");
+  const sum = a => a.reduce((s, e) => s + e.value, 0), servings = a => a.reduce((s, e) => s + e.n, 0);
+  const tossedVal = sum(tossed), eatenVal = sum(ate);
   const byCat = {};
-  tossed.forEach(i => { const c = i.fkId != null ? FK[i.fkId][1].split(" / ").pop() : "Other"; byCat[c] = (byCat[c] || 0) + i.price; });
+  tossed.forEach(e => { const i = byId.get(e.id); const c = i.fkId != null ? FK[i.fkId][1].split(" / ").pop() : "Other"; byCat[c] = (byCat[c] || 0) + e.value; });
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]); const max = cats[0]?.[1] || 1;
-  const counts = {}; tossed.forEach(i => counts[i.name] = (counts[i.name] || 0) + 1);
   const top = cats[0]?.[0];
   const tip = !tossed.length ? "Nothing tossed lately. Keep using the check-in so the total stays honest."
     : top && /fruit|vegetable/i.test(top) ? `Most of your waste is ${top.toLowerCase()}. Try buying smaller amounts more often, or freeze what you won't use in time.`
     : top ? `Your biggest waste category is ${top.toLowerCase()}. Plan one meal around it right after shopping.` : "";
+  // servings eaten per food, most recent first
+  const ateBy = new Map(); ate.forEach(e => ateBy.set(e.id, (ateBy.get(e.id) || 0) + e.n));
+  const eatenRows = [...ateBy].reverse().slice(0, 12).map(([id, n]) => [byId.get(id), n]);
+  const tossedFoods = new Set(tossed.map(e => e.id)).size;
   return [
     h("section", {class:"card stack"},
       h("h3", {}, "Money wasted · last 30 days"),
-      h("div", {class:"big", style: tossed.length ? "color:var(--red)" : ""}, $m(sum(tossed))),
-      h("p", {class:"sub"}, tossed.length ? `You threw away ${tossed.length} item${tossed.length === 1 ? "" : "s"} in the last 30 days, valued at what you paid on your receipts.` : "No food tossed in the last 30 days."),
+      h("div", {class:"big", style: tossed.length ? "color:var(--red)" : ""}, $m(tossedVal)),
+      h("p", {class:"sub"}, tossed.length ? `You tossed ${plural(servings(tossed), "serving")} from ${plural(tossedFoods, "food")} in the last 30 days, valued at what you paid on your receipts.` : "No food tossed in the last 30 days."),
       h("div", {class:"kpis"},
-        h("div", {class:"kpi"}, h("div", {class:"v"}, $m(sum(eaten))), h("div", {class:"l"}, `eaten (${eaten.length} items)`)),
-        h("div", {class:"kpi"}, h("div", {class:"v"}, eaten.length + tossed.length ? Math.round(100 * eaten.length / (eaten.length + tossed.length)) + "%" : "–"), h("div", {class:"l"}, "of finished items were eaten"))),
+        h("div", {class:"kpi"}, h("div", {class:"v"}, $m(eatenVal)), h("div", {class:"l"}, `eaten (${plural(servings(ate), "serving")})`)),
+        h("div", {class:"kpi"}, h("div", {class:"v"}, eatenVal + tossedVal ? Math.round(100 * eatenVal / (eatenVal + tossedVal)) + "%" : "–"), h("div", {class:"l"}, "of the food you finished was eaten, by value"))),
       h("div", {class:"notice info"}, tip)),
+    eatenRows.length ? h("section", {class:"card"}, h("h3", {}, "What you've eaten · last 30 days"),
+      h("div", {class:"eatrows"}, ...eatenRows.map(([i, n]) => h("div", {class:"eatrow"},
+        h("span", {class:"nm"}, emo(lookOf(i)), i.name),
+        h("div", {class:"t", role:"img", "aria-label": `${n} of ${srv(i)} servings eaten`}, h("i", {style:`width:${Math.max(4, Math.min(100, 100 * n / srv(i)))}%`})),
+        h("span", {class:"mono"}, srv(i) > 1 ? `${n} of ${srv(i)}` : "all"))))) : null,
     cats.length ? h("section", {class:"card"}, h("h3", {}, "Where the money went"),
       h("div", {class:"bars"}, ...cats.map(([c, v]) => h("div", {class:"b"}, h("span", {}, c), h("div", {class:"t"}, h("i", {style:`width:${Math.max(6, 100 * v / max)}%`})), h("span", {class:"mono"}, $m(v)))))) : null,
     tossed.length ? h("section", {class:"card"}, h("h3", {}, "Tossed items"),
-      h("div", {}, ...tossed.map(i => h("div", {class:"item"}, h("div", {class:"bar red"}), h("div", {}, h("div", {class:"nm"}, emo(lookOf(i)), i.name), h("div", {class:"meta"}, `${i.store} · tossed ${nice(i.closedOn)}`)), h("div", {class:"mono"}, $m(i.price)))))) : null
+      h("div", {}, ...[...tossed].reverse().map(e => { const i = byId.get(e.id);
+        return h("div", {class:"item"}, h("div", {class:"bar red"}),
+          h("div", {}, h("div", {class:"nm"}, emo(lookOf(i)), i.name),
+            h("div", {class:"meta"}, `${i.store} · tossed ${nice(e.date)}` + (e.n < srv(i) ? ` · ${e.n} of ${srv(i)} servings` : ""))),
+          h("div", {class:"mono"}, $m(e.value))); }))) : null
   ];
 }
 
@@ -981,7 +1079,7 @@ function renderSettings(){
       h("h3", {}, "Privacy"),
       h("p", {class:"sub"}, "Receipt photos go to Claude only to be read and are never stored. Claude is told to ignore card numbers, member IDs and names. Your item list, diet settings and check-ins stay in this browser. Recipe requests send only item names and diet tags."),
       confirmDelete
-        ? h("div", {class:"row"}, h("span", {}, "Delete everything on this device?"), h("button", {class:"btn small", style:"border-color:var(--red);color:var(--red)", onclick: () => { S = blank(); S.tab = "settings"; confirmDelete = false; scan = null; recipes = null; openFact = null; factTurn.clear(); ci = null; save(); render(); toast("All data deleted"); }}, "Yes, delete"), h("button", {class:"btn small ghost", onclick: () => { confirmDelete = false; render(); }}, "Cancel"))
+        ? h("div", {class:"row"}, h("span", {}, "Delete everything on this device?"), h("button", {class:"btn small", style:"border-color:var(--red);color:var(--red)", onclick: () => { S = blank(); S.tab = "settings"; confirmDelete = false; scan = null; recipes = null; openFact = null; factTurn.clear(); ci = null; portion = null; save(); render(); toast("All data deleted"); }}, "Yes, delete"), h("button", {class:"btn small ghost", onclick: () => { confirmDelete = false; render(); }}, "Cancel"))
         : h("button", {class:"btn small", onclick: () => { confirmDelete = true; render(); }}, "Delete all my data")),
     h("section", {class:"card stack"},
       h("h3", {}, "How it works"),
@@ -1012,6 +1110,7 @@ function render(){
   m.replaceChildren(...[renderNudge(), ...(views[S.tab] || renderFridge)()].filter(Boolean));
   popIds = null; // the pop-in plays once, right after a scan
 }
+migrate();
 render();
 (async () => { try { sample = await window.claude?.use?.("sample") ?? null; } catch(e){ sample = null; } render(); })();
 </script>
