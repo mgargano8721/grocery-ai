@@ -989,7 +989,7 @@ function renderWaste(){
       h("p", {class:"sub"}, tossed.length ? `You threw away ${tossed.length} item${tossed.length === 1 ? "" : "s"} in the last 30 days, valued at what you paid on your receipts.` +
         (partly ? ` ${partly === 1 ? "One was" : partly + " were"} partly eaten first, so ${partly === 1 ? "it counts" : "they count"} as about half.` : "") : "No food tossed in the last 30 days."),
       h("div", {class:"kpis"},
-        h("div", {class:"kpi"}, h("div", {class:"v"}, $m(ateVal)), h("div", {class:"l"}, `eaten (${eaten.length} items${partly ? ` + ${partly} partly` : ""})`)),
+        h("div", {class:"kpi"}, h("div", {class:"v"}, $m(ateVal)), h("div", {class:"l"}, `eaten (${eaten.length} item${eaten.length === 1 ? "" : "s"}${partly ? ` + ${partly} partly` : ""})`)),
         h("div", {class:"kpi"}, h("div", {class:"v"}, ateVal + tossedVal ? Math.round(100 * ateVal / (ateVal + tossedVal)) + "%" : "–"), h("div", {class:"l"}, "of your finished food was eaten, by value"))),
       h("div", {class:"notice info"}, tip)),
     cats.length ? h("section", {class:"card"}, h("h3", {}, "Where the money went"),
