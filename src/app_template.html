@@ -1,0 +1,671 @@
+<title>Grocery AI</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: one phone-width app column (max 600px) with a sticky header (brand, simulated date, tabs); each tab is a stack of cards. */
+:root{
+  --bg:#F4F2EC; --surface:#FFFFFF; --sunk:#EEEBE3; --ink:#1C221F; --muted:#626A64; --line:#DDD8CC;
+  --brand:#2D5A47; --brand-ink:#FFFFFF; --brand-soft:#DCE9E1;
+  --red:#B8402F; --red-soft:#F7E1DC; --amber:#A66A0E; --amber-soft:#F8EBD3; --green:#2E7A4F; --green-soft:#DDEFE3;
+  --display:"Bricolage Grotesque",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121614; --surface:#1B201D; --sunk:#151A17; --ink:#E8ECE8; --muted:#9BA59E; --line:#2D3430;
+  --brand:#7FC3A2; --brand-ink:#0E1A14; --brand-soft:#1F3329;
+  --red:#F08A78; --red-soft:#3A1F1A; --amber:#E8B25A; --amber-soft:#3A2C12; --green:#6FCB95; --green-soft:#183022; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121614; --surface:#1B201D; --sunk:#151A17; --ink:#E8ECE8; --muted:#9BA59E; --line:#2D3430;
+  --brand:#7FC3A2; --brand-ink:#0E1A14; --brand-soft:#1F3329;
+  --red:#F08A78; --red-soft:#3A1F1A; --amber:#E8B25A; --amber-soft:#3A2C12; --green:#6FCB95; --green-soft:#183022; color-scheme:dark}
+*{box-sizing:border-box}
+html,body{background:var(--bg);color:var(--ink)}
+body{font:15px/1.5 var(--body);margin:0}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{max-width:600px;margin:0 auto}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line);padding-block:12px 0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.brandrow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font:800 22px/1 var(--display);letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.brand i{display:inline-block;width:22px;height:22px;border-radius:7px;background:var(--brand);position:relative}
+.brand i::after{content:"";position:absolute;inset:6px 5px 5px 6px;border:2px solid var(--brand-ink);border-radius:3px 3px 6px 6px}
+.clock{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
+.clock .d{font-weight:600}
+.clock .sim{font:600 11px var(--body);letter-spacing:.05em;text-transform:uppercase;color:var(--amber);background:var(--amber-soft);padding:2px 7px;border-radius:999px}
+.tabs{display:flex;gap:2px;margin-top:10px;overflow-x:auto}
+.tabs button{all:unset;cursor:pointer;padding:9px 12px 10px;font-weight:500;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--ink);border-color:var(--brand)}
+.tabs button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.tabs .count{font:500 11px var(--mono);background:var(--sunk);padding:1px 6px;border-radius:999px;margin-left:4px}
+main{padding-block:16px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+h2{font:800 22px/1.15 var(--display);margin:0;text-wrap:balance}
+h3{font:600 12px var(--body);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+p{margin:0}
+.sub{color:var(--muted);font-size:14px}
+.stack{display:grid;gap:10px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.spacer{flex:1}
+.btn{cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 14px;font-weight:600;font-size:14px}
+.btn:hover{border-color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.btn.small{padding:6px 10px;font-size:13px;border-radius:8px}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn:focus-visible,.chip:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.pill{display:inline-flex;align-items:center;gap:4px;font:600 11px/1 var(--body);letter-spacing:.04em;text-transform:uppercase;padding:5px 8px;border-radius:999px;white-space:nowrap}
+.pill.red{background:var(--red-soft);color:var(--red)} .pill.amber{background:var(--amber-soft);color:var(--amber)} .pill.green{background:var(--green-soft);color:var(--green)} .pill.gray{background:var(--sunk);color:var(--muted)} .pill.brand{background:var(--brand-soft);color:var(--brand)}
+.notice{border-radius:12px;padding:12px 14px;background:var(--amber-soft);color:var(--ink);font-size:14px}
+.notice.info{background:var(--brand-soft)}
+.notice.bad{background:var(--red-soft)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+/* fridge list */
+.item{display:grid;grid-template-columns:6px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.item .bar{align-self:stretch;border-radius:3px}
+.item .bar.red{background:var(--red)} .item .bar.amber{background:var(--amber)} .item .bar.green{background:var(--green)}
+.item .nm{font-weight:600}
+.item .meta{font-size:13px;color:var(--muted)}
+.item .acts{display:flex;gap:6px}
+.days{font:500 13px var(--mono)}
+.days.red{color:var(--red)} .days.amber{color:var(--amber)} .days.green{color:var(--green)}
+/* check-in */
+.checkin{border:1px solid var(--brand);background:var(--brand-soft)}
+.q{display:grid;gap:8px;padding:12px 0;border-top:1px solid color-mix(in srgb,var(--brand) 25%,transparent)}
+.q:first-of-type{border-top:0}
+.q .txt{font-weight:600}
+.q .row .btn{flex:1;min-width:90px}
+/* scan */
+.samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sample{cursor:pointer;border:2px solid var(--line);border-radius:12px;background:var(--sunk);padding:6px;text-align:left;display:grid;gap:6px}
+.sample img{width:100%;height:120px;object-fit:cover;object-position:top;border-radius:8px}
+.sample span{font-size:12px;font-weight:600}
+.sample small{font-size:11px;color:var(--muted);line-height:1.3}
+.sample[aria-pressed="true"]{border-color:var(--brand);background:var(--brand-soft)}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:18px;text-align:center;color:var(--muted);cursor:pointer}
+.drop.has{border-style:solid;border-color:var(--brand);color:var(--ink)}
+.preview{max-height:220px;border-radius:10px;display:block;margin:0 auto}
+.progress{display:grid;gap:6px;font-size:14px}
+.progress div{display:flex;gap:8px;align-items:center}
+.progress div::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--line)}
+.progress div.on::before{background:var(--brand);animation:pulse 1s infinite alternate}
+.progress div.done::before{background:var(--green)}
+@keyframes pulse{to{opacity:.3}}
+/* review table */
+.rtable{overflow-x:auto;margin:0 -16px;padding:0 16px}
+.ritem{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.ritem.off{opacity:.55}
+.ritem .raw{font:500 12px var(--mono);color:var(--muted)}
+.ritem .fields{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:6px}
+.ritem .fields2{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:6px}
+.ritem input[type=text],.ritem input[type=number],.ritem input[type=date],.ritem select,.field{width:100%;min-width:0;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 9px;font-size:14px}
+.ritem input[type=checkbox]{width:18px;height:18px;margin-top:4px;accent-color:var(--brand)}
+.ritem .calc{font-size:13px;color:var(--muted)}
+.ritem .calc b{color:var(--ink)}
+.ritem.warn .fk{border-color:var(--amber)}
+.ritem.need .date{border-color:var(--red);background:var(--red-soft)}
+label.lab{font:600 11px var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+/* accuracy */
+.score{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.score div{background:var(--sunk);border-radius:10px;padding:10px;text-align:center}
+.score b{display:block;font:800 22px/1.1 var(--display)}
+.score small{font-size:11px;color:var(--muted);line-height:1.2;display:block;margin-top:2px}
+details.diff summary{cursor:pointer;font-size:13px;color:var(--muted);margin-top:8px}
+details.diff li{font-size:13px}
+@media (max-width:460px){.score{grid-template-columns:repeat(2,minmax(0,1fr))}.samples{grid-template-columns:1fr 1fr 1fr}.sample img{height:90px}}
+/* recipes */
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500}
+.chip[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.recipe{display:grid;gap:10px}
+.recipe h4{font:800 18px/1.2 var(--display);margin:0}
+.recipe ol{margin:0;padding-left:20px;display:grid;gap:4px;font-size:14px}
+.uses{display:flex;flex-wrap:wrap;gap:6px}
+.flag{font-size:13px;color:var(--red)}
+.stream{font:13px/1.45 var(--mono);color:var(--muted);white-space:pre-wrap;max-height:120px;overflow:auto;background:var(--sunk);border-radius:8px;padding:8px}
+/* waste */
+.big{font:800 44px/1 var(--display);font-variant-numeric:tabular-nums}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kpi{background:var(--sunk);border-radius:12px;padding:14px}
+.kpi .v{font:800 26px/1.1 var(--display);font-variant-numeric:tabular-nums}
+.kpi .l{font-size:13px;color:var(--muted)}
+.bars{display:grid;gap:8px}
+.bars .b{display:grid;grid-template-columns:120px minmax(0,1fr) 56px;gap:8px;align-items:center;font-size:13px}
+.bars .t{height:10px;background:var(--sunk);border-radius:5px;overflow:hidden}
+.bars .t i{display:block;height:100%;background:var(--red);border-radius:5px}
+table.log{border-collapse:collapse;width:100%;font-size:13px}
+table.log th,table.log td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.log th{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.foot{font-size:12px;color:var(--muted);text-align:center;padding-top:4px}
+.empty{text-align:center;padding:26px 10px;display:grid;gap:10px;justify-items:center}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:20;max-width:calc(100% - 32px)}
+@media (prefers-reduced-motion:reduce){.progress div.on::before{animation:none}}
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="brandrow">
+      <div class="brand"><i aria-hidden="true"></i>Grocery AI</div>
+      <div class="clock" id="clock"></div>
+    </div>
+    <nav class="tabs" role="tablist" id="tabs"></nav>
+  </header>
+  <main id="main"></main>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+const FK = __FK__;            // USDA FSIS FoodKeeper: [name, category, fridge[min,max], pantry[min,max], freezer[min,max]] in days
+const SAMPLES = __SAMPLES__;  // synthetic receipts + answer keys
+const KEY = "grocery-ai-v1";
+const MODEL_READ = "claude-sonnet-5-5", MODEL_RECIPE = "claude-haiku-5-5";
+
+/* ---------- state ---------- */
+const blank = () => ({profile:{diets:[],dislikes:""}, today:null, items:[], answered:{}, receipts:[], tests:[], tab:"fridge"});
+let S = blank();
+try{ const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.items)) S = Object.assign(blank(), s); }catch(e){}
+const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} };
+let scan = null;     // {blob, url, sampleId, phase, result, rows, error, accuracy, dateToday}
+let recipes = null;  // {list, error, loading, streamText}
+let sample = null;   // claude sample capability (null = unavailable)
+
+/* ---------- dates ---------- */
+const realToday = () => { const d = new Date(); return iso(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))); };
+const iso = d => d.toISOString().slice(0,10);
+const today = () => S.today || realToday();
+const addDays = (s, n) => { const d = new Date(s + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+const diff = (a, b) => Math.round((new Date(a + "T00:00:00Z") - new Date(b + "T00:00:00Z")) / 864e5);
+const nice = s => new Date(s + "T00:00:00Z").toLocaleDateString("en-US", {weekday:"short", month:"short", day:"numeric", timeZone:"UTC"});
+const $m = n => "$" + (Math.round(n * 100) / 100).toFixed(2);
+
+/* ---------- tiny DOM helper (text only, never HTML from data) ---------- */
+function h(tag, attrs, ...kids){
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})){
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "value") el.value = v;
+    else if (k === "checked") el.checked = !!v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
+  return el;
+}
+function toast(msg){ const t = document.getElementById("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
+
+/* ---------- FoodKeeper ---------- */
+const ZONES = ["fridge","pantry","freezer"], ZI = {fridge:2, pantry:3, freezer:4};
+const zoneRange = (fkId, zone) => (fkId != null && FK[fkId]) ? FK[fkId][ZI[zone]] : null;
+const bestZone = fkId => { if (fkId == null || !FK[fkId]) return "fridge"; for (const z of ["fridge","pantry"]) if (FK[fkId][ZI[z]]) return z; return "fridge"; }; // never auto-pick the freezer
+const fkIndexByName = new Map(FK.map((r, i) => [r[0].toLowerCase(), i]));
+const rangeText = r => r ? (r[0] === r[1] ? `${r[0]} days` : `${r[0]}–${r[1]} days`) : null;
+
+/* ---------- item helpers ---------- */
+const active = () => S.items.filter(i => i.status === "active");
+const daysLeft = i => diff(i.expires, today());
+const tone = d => d <= 2 ? "red" : d <= 5 ? "amber" : "green";
+const daysText = d => d < 0 ? `Past date by ${-d} day${d === -1 ? "" : "s"}` : d === 0 ? "Use today" : `${d} day${d === 1 ? "" : "s"} left`;
+function closeItem(id, status){
+  const it = S.items.find(x => x.id === id); if (!it) return;
+  it.status = status; it.closedOn = today(); save(); render();
+  toast(status === "tossed" ? `Tossed ${it.name}: ${$m(it.price)} added to waste` : `Nice, ${it.name} marked as eaten`);
+}
+
+/* ---------- header ---------- */
+const TABS = [["fridge","Fridge"],["scan","Scan receipt"],["recipes","Recipes"],["waste","Waste"],["settings","Settings"]];
+function renderHeader(){
+  const t = document.getElementById("tabs"); t.replaceChildren();
+  for (const [id, label] of TABS){
+    const n = id === "fridge" ? active().length : null;
+    t.append(h("button", {role:"tab", "aria-selected": String(S.tab === id), onclick: () => { S.tab = id; save(); render(); window.scrollTo(0,0); }}, label, n ? h("span", {class:"count"}, n) : null));
+  }
+  const c = document.getElementById("clock"); c.replaceChildren(...[
+    h("span", {class:"sub"}, "Today"), h("span", {class:"d"}, nice(today())),
+    S.today ? h("span", {class:"sim"}, "Simulated") : null,
+    h("button", {class:"btn small", title:"Move the app's date forward one day", onclick: () => { S.today = addDays(today(), 1); save(); render(); }}, "+1 day"),
+    h("button", {class:"btn small", title:"Skip ahead three days to trigger check-ins", onclick: () => { S.today = addDays(today(), 3); save(); render(); toast("Skipped ahead 3 days"); }}, "+3 days"),
+    S.today ? h("button", {class:"btn small ghost", onclick: () => { S.today = null; save(); render(); }}, "Real date") : null
+  ].filter(Boolean));
+}
+
+/* ---------- FRIDGE ---------- */
+function renderFridge(){
+  const list = active().sort((a, b) => daysLeft(a) - daysLeft(b));
+  const out = [];
+  // daily check-in
+  const done = S.answered[today()] || [];
+  const due = list.filter(i => daysLeft(i) <= 2 && !done.includes(i.id)).slice(0, 4);
+  if (due.length){
+    out.push(h("section", {class:"card checkin"},
+      h("h3", {}, `Daily check-in · ${nice(today())}`),
+      ...due.map(i => h("div", {class:"q"},
+        h("div", {class:"txt"}, `Did you eat all the ${i.name.toLowerCase()}?`),
+        h("div", {class:"sub"}, `${daysText(daysLeft(i))} · paid ${$m(i.price)} at ${i.store}`),
+        h("div", {class:"row"},
+          h("button", {class:"btn", onclick: () => closeItem(i.id, "eaten")}, "Eaten"),
+          h("button", {class:"btn", onclick: () => closeItem(i.id, "tossed")}, "Tossed"),
+          h("button", {class:"btn", onclick: () => { (S.answered[today()] ||= []).push(i.id); save(); render(); }}, "Still have it"))
+      )),
+      h("p", {class:"sub", style:"margin-top:6px"}, "One tap each. Items expiring in 2 days or less show up here.")
+    ));
+  }
+  if (!list.length){
+    out.push(h("section", {class:"card empty"},
+      h("h2", {}, "Your fridge is empty"),
+      h("p", {class:"sub"}, "Snap a grocery receipt and Grocery AI builds your “eat this first” list, with USDA storage times for each item."),
+      h("button", {class:"btn primary", onclick: () => { S.tab = "scan"; render(); }}, "Scan a receipt")));
+    return out;
+  }
+  const red = list.filter(i => daysLeft(i) <= 2).length;
+  out.push(h("section", {class:"card"},
+    h("div", {class:"row"}, h("h2", {}, "Eat this first"), h("span", {class:"spacer"}),
+      red ? h("span", {class:"pill red"}, `${red} need attention`) : h("span", {class:"pill green"}, "All fresh")),
+    h("p", {class:"sub", style:"margin:4px 0 6px"}, "Sorted by days left. Dates use the shorter end of the USDA FoodKeeper range, counted from the purchase date."),
+    h("div", {}, ...list.map(i => {
+      const d = daysLeft(i), t = tone(d);
+      return h("div", {class:"item"},
+        h("div", {class:"bar " + t}),
+        h("div", {},
+          h("div", {class:"nm"}, i.name),
+          h("div", {class:"meta"}, h("span", {class:"days " + t}, daysText(d)), ` · ${i.storage} · ${$m(i.price)} · `,
+            i.source === "usda" ? `USDA: ${rangeText(i.range)}` : i.source === "label" ? "date from package" : "date you set")),
+        h("div", {class:"acts"},
+          h("button", {class:"btn small", "aria-label": `Mark ${i.name} eaten`, onclick: () => closeItem(i.id, "eaten")}, "Eaten"),
+          h("button", {class:"btn small", "aria-label": `Mark ${i.name} tossed`, onclick: () => closeItem(i.id, "tossed")}, "Tossed")));
+    })),
+    h("div", {class:"row", style:"margin-top:10px"},
+      h("button", {class:"btn primary", onclick: () => { S.tab = "recipes"; render(); }}, "Cook with what expires first"),
+      h("button", {class:"btn", onclick: () => { S.tab = "scan"; render(); }}, "Add another receipt"))
+  ));
+  return out;
+}
+
+/* ---------- SCAN ---------- */
+function b64ToBlob(dataUrl){
+  const [head, b64] = dataUrl.split(","); const mime = head.slice(5, head.indexOf(";"));
+  const bin = atob(b64); const arr = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+  return new Blob([arr], {type: mime});
+}
+function pickSample(s){
+  if (scan?.url && !scan.sampleId) URL.revokeObjectURL(scan.url);
+  scan = {blob: b64ToBlob(s.img), url: s.img, sampleId: s.id, phase: "ready", dateToday: true};
+  render();
+}
+function pickFile(f){
+  if (!f) return;
+  if (!/^image\//.test(f.type)) { toast("Please choose a photo (JPG, PNG or WebP)"); return; }
+  if (scan?.url && !scan.sampleId) URL.revokeObjectURL(scan.url);
+  scan = {blob: f, url: URL.createObjectURL(f), sampleId: null, phase: "ready", dateToday: false};
+  render();
+}
+
+function readPrompt(){
+  const list = FK.map((r, i) => `${i}|${r[0]}|${r[1]}`).join("\n");
+  return `You are the receipt reader inside Grocery AI, an app that helps households waste less food.
+The image is a photo of a grocery receipt. Read it and return ONLY one JSON object, no other text.
+
+Rules:
+- List every product line printed on the receipt exactly once, in order, including non-food products, fees, discounts, coupons and voided lines. Do not list subtotal, tax, total, payment, change or loyalty-summary lines.
+- For a product sold by weight or count (a second line like "1.62 lb @ 4.79/lb" or "4 @ 0.23"), report ONE item whose price is the extended line price.
+- "line" = the product text as printed (e.g. "ORG BRCLI CRWN"). "name" = a plain-English grocery name (e.g. "Organic broccoli crowns").
+- is_food = true only for food or drink the household will store and eat. Set is_food = false and give exclude_reason for: "non-food" (paper towels, soap...), "fee" (bag fee, bottle deposit), "discount" (club savings), "coupon", "voided" (an item that is voided later on the receipt AND the void line itself).
+- For food items, choose foodkeeper_id: the id of the closest food in the USDA FoodKeeper list below ("id|name|category"). Prefer fresh items over canned/frozen unless the receipt says otherwise. If nothing fits, use null.
+- storage = where this item is normally kept at home after purchase: "fridge", "pantry" or "freezer".
+- match_confidence = "high", "medium" or "low" for the FoodKeeper match.
+- purchase_date: the receipt date as YYYY-MM-DD (assume 20xx for 2-digit years), or null if unreadable.
+- PRIVACY: never copy card numbers, loyalty/member numbers, people's names, or authorization codes into any field.
+
+JSON shape:
+{"store":"STORE NAME","purchase_date":"2026-11-28","items":[{"line":"BROCCOLI CROWNS","name":"Broccoli crowns","price":2.49,"is_food":true,"exclude_reason":null,"foodkeeper_id":244,"storage":"fridge","match_confidence":"high"}]}
+
+USDA FoodKeeper list:
+${list}`;
+}
+
+function parseJSON(text){
+  try { return JSON.parse(text); } catch(e){}
+  const m = text.match(/```(?:json)?\s*([\s\S]*?)```/); if (m) { try { return JSON.parse(m[1]); } catch(e){} }
+  for (const [o, c] of [["{","}"],["[","]"]]){
+    const a = text.indexOf(o), b = text.lastIndexOf(c);
+    if (a >= 0 && b > a) { try { return JSON.parse(text.slice(a, b + 1)); } catch(e){} }
+  }
+  throw {code:"invalid_json", text};
+}
+const ERR = {
+  not_granted: "Grocery AI needs your OK to use Claude. Reload and choose Allow to scan receipts.",
+  sampling_disabled: "Claude isn't available for this account here.",
+  rate_limited: "Too many requests right now. Wait a minute and try again.",
+  image_rejected: "That photo couldn't be read. Try a JPG or PNG under 20 MB.",
+  images_unavailable: "This view can't send photos to Claude. Open the app in the Claude app or claude.ai.",
+  invalid_json: "Claude's answer wasn't in the expected format. Try again.",
+  refused: "Claude couldn't read this image. Try a clearer photo.",
+  session_expired: "Please sign in to Claude again.",
+};
+const errText = e => ERR[e?.code] || "Something went wrong reading the receipt. Try again.";
+
+async function readReceipt(){
+  if (!sample){ scan.error = "AI is unavailable in this view. Open the app in the Claude app or on claude.ai, or use “Fill from answer key” below."; render(); return; }
+  scan.phase = "reading"; scan.error = null; scan.t0 = Date.now(); render();
+  try{
+    const res = await sample(readPrompt(), {images:[scan.blob], model: MODEL_READ, modelTier:"default"});
+    const data = parseJSON(res.text);
+    if (!data || !Array.isArray(data.items)) throw {code:"invalid_json"};
+    scan.model = res.modelApplied ? "Claude Sonnet 5.5" : `Claude (${res.modelTierApplied} tier)`;
+    scan.seconds = Math.round((Date.now() - scan.t0) / 1000);
+    loadResult(data);
+  }catch(e){
+    if (e?.code === "cancelled") return;
+    scan.phase = "ready"; scan.error = errText(e); render();
+  }
+}
+function fillFromKey(){
+  const s = SAMPLES.find(x => x.id === scan.sampleId); if (!s) return;
+  const items = s.key.food_items.map(f => ({line:f.receipt_line, name:f.name, price:f.price, is_food:true, exclude_reason:null,
+    foodkeeper_id: fkIndexByName.get(f.foodkeeper.toLowerCase()) ?? null, storage: null, match_confidence:"high"}))
+    .concat(s.key.should_be_excluded.map(x => ({line:x.receipt_line, name:x.receipt_line, price:0, is_food:false, exclude_reason:x.why_excluded})));
+  scan.model = "Answer key (simulated, no AI)"; scan.seconds = 0; scan.simulated = true;
+  loadResult({store: s.key.store, purchase_date: s.key.purchase_iso, items});
+}
+function loadResult(data){
+  scan.result = data;
+  scan.store = String(data.store || "Unknown store").slice(0, 60);
+  scan.purchase = /^\d{4}-\d{2}-\d{2}$/.test(data.purchase_date || "") ? data.purchase_date : today();
+  scan.rows = data.items.map((it, k) => {
+    let fkId = Number.isInteger(it.foodkeeper_id) && FK[it.foodkeeper_id] ? it.foodkeeper_id : null;
+    let storage = ZONES.includes(it.storage) ? it.storage : bestZone(fkId);
+    if (fkId != null && storage !== "freezer" && !zoneRange(fkId, storage)) storage = bestZone(fkId);
+    return {k, include: !!it.is_food, line: String(it.line || "").slice(0, 60), name: String(it.name || it.line || "").slice(0, 60),
+      price: Number(it.price) || 0, reason: it.exclude_reason || null, fkId, storage, conf: it.match_confidence || "medium", labelDate: ""};
+  });
+  scan.accuracy = scan.sampleId && !scan.simulated ? scoreAgainstKey(scan.sampleId, scan.rows) : null;
+  if (scan.accuracy){ S.tests.unshift({at: new Date().toISOString(), receipt: scan.sampleId, model: scan.model, seconds: scan.seconds, ...scan.accuracy.summary}); S.tests = S.tests.slice(0, 40); save(); }
+  scan.phase = "review"; render();
+}
+
+/* Accuracy vs answer key (golden set) */
+function norm(s){ return String(s).toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+function scoreAgainstKey(id, rows){
+  const key = SAMPLES.find(x => x.id === id).key;
+  const used = new Set(); const misses = [], wrongMatch = [], falseAdds = [];
+  let found = 0, matched = 0;
+  for (const f of key.food_items){
+    let best = -1;
+    rows.forEach((r, i) => { if (used.has(i) || !r.include) return;
+      const priceOk = Math.abs(r.price - f.price) < 0.015; const lineOk = norm(r.line).includes(norm(f.receipt_line).slice(0, 6));
+      if (priceOk && (lineOk || best < 0)) best = i; });
+    if (best < 0){ misses.push(f.receipt_line); continue; }
+    used.add(best); found++;
+    const got = rows[best].fkId != null ? FK[rows[best].fkId][0] : "(no match)";
+    if ([f.foodkeeper, ...f.also_accept].some(n => n.toLowerCase() === got.toLowerCase())) matched++;
+    else wrongMatch.push(`${f.receipt_line}: expected “${f.foodkeeper}”, got “${got}”`);
+  }
+  rows.forEach((r, i) => { if (r.include && !used.has(i)) falseAdds.push(`${r.line} (${$m(r.price)})`); });
+  const n = key.food_items.length;
+  return {n, found, matched, misses, wrongMatch, falseAdds,
+    summary:{itemsFound:`${found}/${n}`, usdaMatch:`${matched}/${n}`, wrongAdds: falseAdds.length, perfect: found === n && matched === n && !falseAdds.length}};
+}
+
+function rowExpiry(r){
+  const purchase = scan.dateToday ? today() : scan.purchase;
+  if (r.labelDate) return {date: r.labelDate, source: "label", range: null};
+  const rg = zoneRange(r.fkId, r.storage);
+  if (!rg) return null;
+  return {date: addDays(purchase, rg[0]), source: "usda", range: rg};
+}
+function confirmScan(){
+  const purchase = scan.dateToday ? today() : scan.purchase;
+  const rows = scan.rows.filter(r => r.include);
+  const missing = rows.filter(r => !rowExpiry(r));
+  if (missing.length){ toast(`Add a date for: ${missing.map(r => r.name).join(", ")}`); return; }
+  rows.forEach(r => { const e = rowExpiry(r);
+    S.items.push({id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()), name: r.name, line: r.line, store: scan.store, price: r.price,
+      fkId: r.fkId, storage: r.storage, bought: purchase, expires: e.date, source: e.source, range: e.range, status: "active"}); });
+  S.receipts.push({store: scan.store, date: purchase, count: rows.length, sample: scan.sampleId});
+  // privacy: the photo is dropped once the list is saved
+  if (scan.url && !scan.sampleId) URL.revokeObjectURL(scan.url);
+  scan = null; S.tab = "fridge"; save(); render(); toast(`Added ${rows.length} items to your fridge`);
+}
+
+function renderScan(){
+  const out = [];
+  if (!scan || scan.phase === "ready" || scan.phase === "reading"){
+    const fileInput = h("input", {type:"file", id:"receipt-file", accept:"image/jpeg,image/png,image/webp", hidden:true, onchange: e => pickFile(e.target.files[0])});
+    out.push(h("section", {class:"card stack"},
+      h("h2", {}, "Scan a receipt"),
+      h("p", {class:"sub"}, "One photo. Claude reads the items, you check the list, and USDA storage times set the dates."),
+      fileInput,
+      h("div", {class:"drop" + (scan && !scan.sampleId ? " has" : ""), role:"button", tabindex:"0",
+        onclick: () => fileInput.click(), onkeydown: e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); fileInput.click(); } },
+        ondragover: e => e.preventDefault(), ondrop: e => { e.preventDefault(); pickFile(e.dataTransfer.files[0]); }},
+        scan && !scan.sampleId ? "Photo selected · tap to change" : "Tap to upload a receipt photo, or drop it here"),
+      h("h3", {style:"margin-top:6px"}, "Or try a sample receipt (made up for testing)"),
+      h("div", {class:"samples"}, ...SAMPLES.map(s => h("button", {class:"sample", "aria-pressed": String(scan?.sampleId === s.id), onclick: () => pickSample(s)},
+        h("img", {src: s.img, alt: `Sample receipt ${s.id}`}), h("span", {}, `${s.id} · ${s.short}`), h("small", {}, s.key.difficulty)))),
+      scan ? h("img", {class:"preview", src: scan.url, alt:"Selected receipt"}) : null,
+      scan?.sampleId ? h("label", {class:"row sub"}, h("input", {type:"checkbox", checked: scan.dateToday, onchange: e => { scan.dateToday = e.target.checked; }}), "Demo: treat today as the purchase date") : null,
+      scan?.error ? h("div", {class:"notice bad"}, scan.error) : null,
+      !sample ? h("div", {class:"notice"}, "AI reading needs the Claude app or claude.ai. In other views you can still demo the flow with a sample receipt’s answer key (clearly labeled as simulated).") : null,
+      scan?.phase === "reading" ? h("div", {class:"progress", "aria-live":"polite"},
+        h("div", {class:"on"}, "Claude Sonnet 5.5 is reading the receipt and matching each item to USDA FoodKeeper (usually 15–60 seconds)…"),
+        h("div", {}, "Next: you review the list before anything is saved")) : null,
+      h("div", {class:"row"},
+        h("button", {class:"btn primary", disabled: !scan || scan.phase === "reading" || !sample, onclick: readReceipt}, scan?.phase === "reading" ? "Reading…" : "Read receipt with AI"),
+        scan?.sampleId ? h("button", {class:"btn", disabled: scan.phase === "reading", onclick: fillFromKey}, "Fill from answer key (no AI)") : null)
+    ));
+    return out;
+  }
+  // review
+  const acc = scan.accuracy;
+  if (acc){
+    out.push(h("section", {class:"card"},
+      h("h3", {}, `Test vs answer key · sample ${scan.sampleId}`),
+      h("div", {class:"score"},
+        h("div", {}, h("b", {}, `${acc.found}/${acc.n}`), h("small", {}, "food items found")),
+        h("div", {}, h("b", {}, `${acc.matched}/${acc.n}`), h("small", {}, "correct USDA match")),
+        h("div", {}, h("b", {}, acc.falseAdds.length), h("small", {}, "wrong items added")),
+        h("div", {}, h("b", {}, `${scan.seconds}s`), h("small", {}, "time to read"))),
+      (acc.misses.length || acc.wrongMatch.length || acc.falseAdds.length) ? h("details", {class:"diff", open:true}, h("summary", {}, "What the AI got wrong"),
+        h("ul", {}, ...acc.misses.map(m => h("li", {}, `Missed: ${m}`)), ...acc.wrongMatch.map(m => h("li", {}, `Match: ${m}`)), ...acc.falseAdds.map(m => h("li", {}, `Should not be added: ${m}`))))
+        : h("p", {class:"sub", style:"margin-top:8px"}, "Perfect read on this receipt. Logged in Settings › Test log.")));
+  }
+  const food = scan.rows.filter(r => r.include).length;
+  out.push(h("section", {class:"card stack"},
+    h("div", {class:"row"}, h("h2", {}, "Check the list"), h("span", {class:"spacer"}), h("span", {class:"pill brand"}, scan.simulated ? "Simulated" : scan.model)),
+    h("p", {class:"sub"}, "Nothing is saved until you confirm. Fix names, untick anything that isn't food, and check the USDA match. Amber rows are low-confidence matches."),
+    h("div", {class:"row sub"}, h("b", {}, scan.store), h("span", {}, scan.dateToday ? `· purchase date set to today (${nice(today())})` : `· bought ${nice(scan.purchase)}`)),
+    h("div", {}, ...scan.rows.map(r => reviewRow(r))),
+    h("div", {class:"row"},
+      h("button", {class:"btn primary", onclick: confirmScan}, `Add ${food} item${food === 1 ? "" : "s"} to my fridge`),
+      h("button", {class:"btn ghost", onclick: () => { scan = null; render(); }}, "Start over"))
+  ));
+  return out;
+}
+function reviewRow(r){
+  const e = r.include ? rowExpiry(r) : null;
+  const warn = r.include && (r.conf === "low" || r.fkId == null);
+  const need = r.include && !e;
+  const fkOptions = [h("option", {value:""}, "— No USDA match —"), ...FK.map((x, i) => h("option", {value: String(i), selected: i === r.fkId ? true : null}, `${x[0]} (${x[1]})`))];
+  const rerender = () => render();
+  return h("div", {class:"ritem" + (r.include ? "" : " off") + (warn ? " warn" : "") + (need ? " need" : "")},
+    h("input", {type:"checkbox", checked: r.include, "aria-label": `Include ${r.name}`, onchange: ev => { r.include = ev.target.checked; rerender(); }}),
+    h("div", {class:"stack", style:"gap:6px"},
+      h("div", {class:"raw"}, `Receipt: ${r.line}`, !r.include && r.reason ? ` · skipped (${r.reason})` : ""),
+      h("div", {class:"fields"},
+        h("input", {type:"text", value: r.name, "aria-label":"Item name", oninput: ev => { r.name = ev.target.value; }}),
+        h("input", {type:"number", step:"0.01", value: r.price.toFixed(2), "aria-label":"Price paid", class:"mono", oninput: ev => { r.price = Number(ev.target.value) || 0; }})),
+      r.include ? h("div", {class:"fields2"},
+        h("select", {class:"fk", "aria-label":"USDA FoodKeeper match", onchange: ev => { r.fkId = ev.target.value === "" ? null : Number(ev.target.value); r.storage = bestZone(r.fkId); r.conf = "high"; rerender(); }}, ...fkOptions),
+        h("select", {"aria-label":"Storage", onchange: ev => { r.storage = ev.target.value; rerender(); }}, ...ZONES.map(z => h("option", {value:z, selected: z === r.storage ? true : null}, z[0].toUpperCase() + z.slice(1))))) : null,
+      r.include ? (e && e.source === "usda"
+        ? h("div", {class:"calc"}, `USDA: ${rangeText(e.range)} in the ${r.storage} → use by `, h("b", {}, nice(e.date)), warn ? " · check this match" : "",
+            h("button", {class:"btn small ghost", onclick: () => { r.labelDate = e.date; rerender(); }}, "Use package date instead"))
+        : h("div", {class:"row calc"}, need ? "No USDA time for this item here. Enter the date on the package:" : "Date from package:",
+            h("input", {type:"date", class:"date", value: r.labelDate, "aria-label":`Package date for ${r.name}`, onchange: ev => { r.labelDate = ev.target.value; rerender(); }}))) : null
+    ));
+}
+
+/* ---------- RECIPES ---------- */
+const DIETS = ["Vegetarian","Vegan","Pescatarian","Gluten-free","Dairy-free","Nut allergy"];
+const MEAT = /(beef|chicken|pork|turkey|lamb|veal|bison|goat|ham|bacon|sausage|salmon|fish|tuna|shrimp|crab|lobster|seafood)/i;
+const FISH = /(salmon|fish|tuna|shrimp|crab|lobster|seafood)/i;
+const DAIRY = /(milk|cheese|yogurt|cream|butter|half and half|mozzarella|cheddar)/i;
+function dietFlags(rec, byId){
+  const d = S.profile.diets, flags = [];
+  const names = rec.uses.map(id => byId.get(id)?.name || "").concat(rec.pantry_staples || []).join(" | ");
+  if ((d.includes("Vegetarian") || d.includes("Vegan")) && MEAT.test(names)) flags.push("uses meat or fish, but your profile is vegetarian");
+  if (d.includes("Pescatarian") && MEAT.test(names.replace(FISH, ""))) flags.push("uses meat, but your profile is pescatarian");
+  if ((d.includes("Vegan") || d.includes("Dairy-free")) && DAIRY.test(names)) flags.push("uses dairy, but your profile avoids it");
+  if (d.includes("Nut allergy") && /(nut|almond|peanut|cashew|walnut|pecan|pistachio)/i.test(names)) flags.push("mentions nuts, but your profile lists a nut allergy");
+  const missing = rec.uses.filter(id => !byId.has(id));
+  if (missing.length) flags.push("lists an item that isn't in your fridge");
+  return flags;
+}
+async function getRecipes(fresh){
+  if (!sample){ recipes = {error:"Recipes need the Claude app or claude.ai."}; render(); return; }
+  const list = active().sort((a, b) => daysLeft(a) - daysLeft(b));
+  if (!list.length){ toast("Add groceries first"); return; }
+  const soon = list.slice(0, 5), rest = list.slice(5);
+  const fmt = i => `${S.items.indexOf(i)}|${i.name}|${daysText(daysLeft(i))}`;
+  const prompt = `You plan meals for Grocery AI, an app that helps people use food before it spoils.
+Suggest exactly 3 simple home recipes (under 45 minutes). Each recipe MUST use at least 2 of the "expiring soon" items, and should prioritize the ones with the fewest days left.
+Only use items from the two lists below plus common pantry staples (oil, salt, pepper, spices, flour, rice, pasta, garlic, onion, vinegar, soy sauce). Never invent fridge items.
+Diet profile: ${S.profile.diets.length ? S.profile.diets.join(", ") : "no restrictions"}. Dislikes / never use: ${S.profile.dislikes || "none"}. Respect these strictly.
+
+Expiring soon (id|name|days left):
+${soon.map(fmt).join("\n")}
+
+Also in the fridge (id|name|days left):
+${rest.map(fmt).join("\n") || "(nothing else)"}
+
+Reply with ONLY a JSON array of 3 objects:
+[{"title":"Broccoli cheddar frittata","minutes":25,"uses":[3,5],"pantry_staples":["olive oil","salt"],"steps":["Whisk eggs...","..."],"why":"Uses the broccoli before it turns"}]
+"uses" lists the ids of fridge items used. Keep 4-6 short steps per recipe.`;
+  recipes = {loading:true, streamText:""}; render();
+  try{
+    const opts = {model: MODEL_RECIPE, modelTier:"quick",
+      onText: ({text}) => { if (recipes?.loading){ recipes.streamText = text; const s = document.getElementById("stream"); if (s) s.textContent = text; } }};
+    if (fresh) opts.cache = false;
+    const res = await sample(prompt, opts);
+    const t = res.text.trim(); const arr = parseJSON(t.startsWith("[") || t.indexOf("[") < t.indexOf("{") ? t.slice(t.indexOf("[")) : t);
+    const listArr = Array.isArray(arr) ? arr : (Array.isArray(arr?.recipes) ? arr.recipes : null);
+    if (!listArr) throw {code:"invalid_json"};
+    recipes = {list: listArr.slice(0, 3).map(r => ({title: String(r.title || "Recipe").slice(0, 80), minutes: Number(r.minutes) || null,
+      uses: (Array.isArray(r.uses) ? r.uses : []).map(Number).filter(Number.isInteger), pantry_staples: (r.pantry_staples || []).map(String).slice(0, 8),
+      steps: (r.steps || []).map(String).slice(0, 8), why: String(r.why || "").slice(0, 160)})),
+      model: res.modelApplied ? "Claude Haiku 5.5" : `Claude (${res.modelTierApplied} tier)`};
+  }catch(e){
+    if (e?.code === "cancelled") return;
+    recipes = {error: e?.code === "invalid_json" ? "The recipe answer came back in the wrong format. Try again." : errText(e).replace("reading the receipt", "getting recipes")};
+  }
+  render();
+}
+function cookRecipe(rec){
+  rec.uses.forEach(id => { const it = S.items[id]; if (it && it.status === "active"){ it.status = "eaten"; it.closedOn = today(); } });
+  save(); recipes.list = recipes.list.filter(r => r !== rec); render(); toast(`Enjoy! ${rec.uses.length} items marked as eaten`);
+}
+function renderRecipes(){
+  const out = [];
+  const list = active().sort((a, b) => daysLeft(a) - daysLeft(b));
+  out.push(h("section", {class:"card stack"},
+    h("h2", {}, "Cook with what expires first"),
+    h("p", {class:"sub"}, "Claude Haiku 5.5 suggests 3 quick meals built around the items with the fewest days left, within your diet settings."),
+    h("div", {class:"row"}, h("span", {class:"sub"}, "Diet:"), S.profile.diets.length ? S.profile.diets.map(d => h("span", {class:"pill brand"}, d)) : h("span", {class:"pill gray"}, "No restrictions"),
+      h("button", {class:"btn small ghost", onclick: () => { S.tab = "settings"; render(); }}, "Change")),
+    list.length ? h("div", {class:"uses"}, ...list.slice(0, 5).map(i => h("span", {class:"pill " + tone(daysLeft(i))}, `${i.name} · ${daysText(daysLeft(i))}`))) : h("p", {class:"sub"}, "Your fridge is empty. Scan a receipt first."),
+    h("div", {class:"row"},
+      h("button", {class:"btn primary", disabled: !list.length || recipes?.loading, onclick: () => getRecipes(false)}, recipes?.loading ? "Thinking…" : "Suggest 3 recipes"),
+      recipes?.list ? h("button", {class:"btn", disabled: recipes.loading, onclick: () => getRecipes(true)}, "Try different recipes") : null),
+    recipes?.loading ? h("div", {class:"stream", id:"stream", "aria-live":"polite"}, recipes.streamText || "Thinking…") : null,
+    recipes?.error ? h("div", {class:"notice bad"}, recipes.error) : null
+  ));
+  if (recipes?.list){
+    const byId = new Map(S.items.map((it, i) => [i, it]).filter(([, it]) => it.status === "active"));
+    recipes.list.forEach(rec => {
+      const flags = dietFlags(rec, byId);
+      out.push(h("section", {class:"card recipe"},
+        h("div", {class:"row"}, h("h4", {}, rec.title), h("span", {class:"spacer"}), rec.minutes ? h("span", {class:"pill gray"}, `${rec.minutes} min`) : null),
+        rec.why ? h("p", {class:"sub"}, rec.why) : null,
+        h("div", {class:"uses"}, ...rec.uses.filter(id => byId.has(id)).map(id => { const it = byId.get(id); return h("span", {class:"pill " + tone(daysLeft(it))}, `${it.name} · ${daysText(daysLeft(it))}`); }),
+          ...rec.pantry_staples.map(p => h("span", {class:"pill gray"}, p))),
+        flags.length ? h("div", {class:"notice bad"}, "Check before cooking: this recipe " + flags.join("; ") + ".") : null,
+        h("ol", {}, ...rec.steps.map(s => h("li", {}, s))),
+        h("div", {class:"row"}, h("button", {class:"btn primary", onclick: () => cookRecipe(rec)}, "I cooked this"),
+          h("span", {class:"sub"}, `Marks ${rec.uses.filter(id => byId.has(id)).length} items as eaten`))));
+    });
+    out.push(h("p", {class:"foot"}, `Recipes by ${recipes.model}. Always check ingredients for allergies; dates are guidance, not a food-safety guarantee.`));
+  }
+  return out;
+}
+
+/* ---------- WASTE ---------- */
+function renderWaste(){
+  const closed = S.items.filter(i => i.status !== "active" && i.closedOn && diff(today(), i.closedOn) < 30);
+  const tossed = closed.filter(i => i.status === "tossed"), eaten = closed.filter(i => i.status === "eaten");
+  const sum = a => a.reduce((s, i) => s + i.price, 0);
+  const byCat = {};
+  tossed.forEach(i => { const c = i.fkId != null ? FK[i.fkId][1].split(" / ").pop() : "Other"; byCat[c] = (byCat[c] || 0) + i.price; });
+  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]); const max = cats[0]?.[1] || 1;
+  const counts = {}; tossed.forEach(i => counts[i.name] = (counts[i.name] || 0) + 1);
+  const top = cats[0]?.[0];
+  const tip = !tossed.length ? "Nothing tossed lately. Keep using the check-in so the total stays honest."
+    : top && /fruit|vegetable/i.test(top) ? `Most of your waste is ${top.toLowerCase()}. Try buying smaller amounts more often, or freeze what you won't use in time.`
+    : top ? `Your biggest waste category is ${top.toLowerCase()}. Plan one meal around it right after shopping.` : "";
+  return [
+    h("section", {class:"card stack"},
+      h("h3", {}, "Money wasted · last 30 days"),
+      h("div", {class:"big", style: tossed.length ? "color:var(--red)" : ""}, $m(sum(tossed))),
+      h("p", {class:"sub"}, tossed.length ? `You threw away ${tossed.length} item${tossed.length === 1 ? "" : "s"} in the last 30 days, valued at what you paid on your receipts.` : "No food tossed in the last 30 days."),
+      h("div", {class:"kpis"},
+        h("div", {class:"kpi"}, h("div", {class:"v"}, $m(sum(eaten))), h("div", {class:"l"}, `eaten (${eaten.length} items)`)),
+        h("div", {class:"kpi"}, h("div", {class:"v"}, eaten.length + tossed.length ? Math.round(100 * eaten.length / (eaten.length + tossed.length)) + "%" : "–"), h("div", {class:"l"}, "of finished items were eaten"))),
+      h("div", {class:"notice info"}, tip)),
+    cats.length ? h("section", {class:"card"}, h("h3", {}, "Where the money went"),
+      h("div", {class:"bars"}, ...cats.map(([c, v]) => h("div", {class:"b"}, h("span", {}, c), h("div", {class:"t"}, h("i", {style:`width:${Math.max(6, 100 * v / max)}%`})), h("span", {class:"mono"}, $m(v)))))) : null,
+    tossed.length ? h("section", {class:"card"}, h("h3", {}, "Tossed items"),
+      h("div", {}, ...tossed.map(i => h("div", {class:"item"}, h("div", {class:"bar red"}), h("div", {}, h("div", {class:"nm"}, i.name), h("div", {class:"meta"}, `${i.store} · tossed ${nice(i.closedOn)}`)), h("div", {class:"mono"}, $m(i.price)))))) : null
+  ];
+}
+
+/* ---------- SETTINGS ---------- */
+let confirmDelete = false;
+function renderSettings(){
+  return [
+    h("section", {class:"card stack"},
+      h("h2", {}, "Diet & preferences"),
+      h("p", {class:"sub"}, "Recipes follow these. They stay on this device."),
+      h("div", {class:"chips"}, ...DIETS.map(d => h("button", {class:"chip", "aria-pressed": String(S.profile.diets.includes(d)), onclick: () => {
+        const a = S.profile.diets; S.profile.diets = a.includes(d) ? a.filter(x => x !== d) : [...a, d]; save(); render(); }}, d))),
+      h("label", {class:"lab", for:"dislikes"}, "Foods you never want in recipes"),
+      h("input", {type:"text", id:"dislikes", class:"field", placeholder:"e.g. mushrooms, cilantro", value: S.profile.dislikes, oninput: e => { S.profile.dislikes = e.target.value.slice(0, 120); save(); }})),
+    h("section", {class:"card stack"},
+      h("h3", {}, "Test log · reads of the sample receipts vs. their answer keys"),
+      S.tests.length ? h("div", {style:"overflow-x:auto"}, h("table", {class:"log"},
+        h("thead", {}, h("tr", {}, ...["When","Receipt","Items found","USDA match","Wrong adds","Time"].map(t => h("th", {}, t)))),
+        h("tbody", {}, ...S.tests.map(t => h("tr", {}, h("td", {}, new Date(t.at).toLocaleString("en-US", {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})),
+          h("td", {}, t.receipt), h("td", {class:"mono"}, t.itemsFound), h("td", {class:"mono"}, t.usdaMatch), h("td", {class:"mono"}, t.wrongAdds), h("td", {class:"mono"}, t.seconds + "s"))))))
+        : h("p", {class:"sub"}, "Read a sample receipt with AI to log a test. Each run is scored automatically against its answer key."),
+      S.tests.length ? h("button", {class:"btn small ghost", onclick: () => { S.tests = []; save(); render(); }}, "Clear test log") : null),
+    h("section", {class:"card stack"},
+      h("h3", {}, "Privacy"),
+      h("p", {class:"sub"}, "Receipt photos go to Claude only to be read and are never stored. Claude is told to ignore card numbers, member IDs and names. Your item list, diet settings and check-ins stay in this browser. Recipe requests send only item names and diet tags."),
+      confirmDelete
+        ? h("div", {class:"row"}, h("span", {}, "Delete everything on this device?"), h("button", {class:"btn small", style:"border-color:var(--red);color:var(--red)", onclick: () => { S = blank(); S.tab = "settings"; confirmDelete = false; scan = null; recipes = null; save(); render(); toast("All data deleted"); }}, "Yes, delete"), h("button", {class:"btn small ghost", onclick: () => { confirmDelete = false; render(); }}, "Cancel"))
+        : h("button", {class:"btn small", onclick: () => { confirmDelete = true; render(); }}, "Delete all my data")),
+    h("section", {class:"card stack"},
+      h("h3", {}, "How it works"),
+      h("p", {class:"sub"}, `Receipts are read by Claude Sonnet 5.5 (accuracy matters most). Recipes come from Claude Haiku 5.5 (fast and cheap). Shelf life always comes from the USDA FSIS FoodKeeper data (${FK.length} foods, public domain): the app uses the shorter end of each range, counted from the purchase date. AI never guesses how long food lasts.`)),
+    h("p", {class:"foot"}, "Grocery AI · Applied AI Lab capstone prototype · sample receipts are fictional")
+  ];
+}
+
+/* ---------- render ---------- */
+function render(){
+  renderHeader();
+  const m = document.getElementById("main");
+  const views = {fridge: renderFridge, scan: renderScan, recipes: renderRecipes, waste: renderWaste, settings: renderSettings};
+  m.replaceChildren(...(views[S.tab] || renderFridge)().filter(Boolean));
+}
+render();
+(async () => { try { sample = await window.claude?.use?.("sample") ?? null; } catch(e){ sample = null; } render(); })();
+</script>
